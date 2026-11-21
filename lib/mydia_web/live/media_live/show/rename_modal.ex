@@ -143,6 +143,7 @@ defmodule MydiaWeb.MediaLive.Show.RenameModal do
 
   defp rename_group(assigns) do
     changed = Enum.filter(assigns.previews, & &1.changed?)
+
     group_prefix =
       if assigns.media_item_id,
         do: "rename-item-#{assigns.media_item_id}-season",

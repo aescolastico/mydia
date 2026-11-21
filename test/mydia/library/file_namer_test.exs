@@ -43,6 +43,19 @@ defmodule Mydia.Library.FileNamerTest do
 
     assert FileNamer.generate_episode_filename(show, episode, quality, "The.Office-GROUP.mkv") ==
              "The Office.S01E05.{tvdb-73244}-GROUP.mkv"
+
+    Application.put_env(:mydia, :runtime_config, %{
+      naming: %{naming | episode_file: "{{title}} - {{episode_title}}"}
+    })
+
+    untitled_episode = %{episode | title: nil}
+
+    assert FileNamer.generate_episode_filename(
+             show,
+             untitled_episode,
+             quality,
+             "The.Office-GROUP.mkv"
+           ) == "The Office - Episode 05.mkv"
   end
 
   describe "generate_movie_filename/3" do
