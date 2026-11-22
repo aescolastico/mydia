@@ -298,13 +298,31 @@ defmodule Mydia.Jobs do
 
   @doc "Requeues jobs left executing by the previous application process, before Oban starts."
   def reset_interrupted_jobs do
+    {:ok, _discarded} = discard_exhausted_jobs()
+
     from(j in Job, where: j.state == "executing")
     |> reset_executing_rows()
   end
 
+  @doc "Discards unfinished jobs that have already used every allowed attempt."
+  def discard_exhausted_jobs do
+    now = DateTime.utc_now()
+
+    {count, _} =
+      from(j in Job,
+        where: j.state in ~w(available executing retryable scheduled suspended),
+        where: j.attempt >= j.max_attempts
+      )
+      |> Repo.update_all(set: [state: "discarded", discarded_at: now, attempted_by: nil])
+
+    {:ok, count}
+  end
+
   defp reset_executing_rows(query) do
     {count, _} =
-      Repo.update_all(query, set: [state: "available", attempted_at: nil, attempted_by: nil])
+      query
+      |> where([j], j.attempt < j.max_attempts)
+      |> Repo.update_all(set: [state: "available", attempted_at: nil, attempted_by: nil])
 
     {:ok, count}
   end

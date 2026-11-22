@@ -279,6 +279,8 @@ config :mydia, Oban,
     # consuming the default queue's capacity for download monitoring.
     media_import: 2,
     media: 3,
+    # Full SMB library walks can take hours and write heavily to SQLite.
+    library_scan: 1,
     search: 2,
     analysis: 2,
     segments: 1,
@@ -293,7 +295,7 @@ config :mydia, Oban,
     shelves: 2,
     # A user-started import can run for hours over a large library. It gets its
     # own single slot so it can never starve :media, which is only concurrency
-    # 3 and also carries library, music and book scans.
+    # 3 and also carries music and book scans.
     imports: 1,
     # Subtitle re-sync decodes a whole audio track per job. It gets its own slot
     # rather than sharing :segments so a season of intro detection cannot delay
@@ -306,7 +308,7 @@ config :mydia, Oban,
     # Partial MediaImport jobs (Mydia.Jobs.MediaImport.Partial). One slot: two
     # early imports of one download must never copy at once, or the second
     # one's atomic copy removes the first one's temp file. Full imports stay
-    # on :default.
+    # on :media_import.
     early_import: 1
   ],
   plugins: [

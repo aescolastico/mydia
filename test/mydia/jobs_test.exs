@@ -31,6 +31,17 @@ defmodule Mydia.JobsTest do
       assert Repo.reload!(completed).state == "completed"
     end
 
+    test "discards exhausted jobs instead of leaving them available forever" do
+      exhausted =
+        %{}
+        |> Mydia.Jobs.LibraryScanner.new()
+        |> Ecto.Changeset.change(%{state: "available", attempt: 3, max_attempts: 3})
+        |> Repo.insert!()
+
+      assert {:ok, 0} = Jobs.reset_interrupted_jobs()
+      assert %{state: "discarded", discarded_at: %DateTime{}} = Repo.reload!(exhausted)
+    end
+
     test "reconciles after import-specific jobs and before Oban starts" do
       children = Mydia.Application.children(queues: [default: 1])
 

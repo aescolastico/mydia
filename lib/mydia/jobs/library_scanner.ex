@@ -25,7 +25,7 @@ defmodule Mydia.Jobs.LibraryScanner do
   """
 
   use Oban.Worker,
-    queue: :media,
+    queue: :library_scan,
     max_attempts: 3,
     unique: [
       period: :infinity,
