@@ -151,7 +151,8 @@ defmodule Mydia.MixProject do
   def application do
     [
       mod: {Mydia.Application, []},
-      extra_applications: [:logger, :runtime_tools, :ssh]
+      extra_applications: [:logger, :runtime_tools, :ssh],
+      included_applications: [:mdns_lite]
     ]
   end
 
@@ -252,6 +253,7 @@ defmodule Mydia.MixProject do
       {:jason, "~> 1.2"},
       {:nimble_csv, "~> 1.2"},
       {:dns_cluster, "~> 0.3.0"},
+      {:mdns_lite, "~> 0.9.3"},
       {:bandit, "~> 1.5"},
 
       # CORS support for cross-origin API requests (standalone player)

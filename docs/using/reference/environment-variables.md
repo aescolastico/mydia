@@ -36,7 +36,7 @@ enforce themselves, so any secret produced by the commands above passes.
 | `HTTPS_PORT` | HTTPS server port (also used for URL generation) | `4443` |
 | `HOST` | Server binding address | `0.0.0.0` |
 | `URL_SCHEME` | **No effect in a container.** Accepted and validated, but a release build hardcodes its external URL to `https://{PHX_HOST}` and never reads this. | `http` |
-| `PHX_CHECK_ORIGIN` | WebSocket origin checking | Allows `PHX_HOST` with any scheme |
+| `PHX_CHECK_ORIGIN` | WebSocket origin checking | Allows `PHX_HOST` and the enabled mDNS hostname with any scheme |
 
 !!! warning "URL_SCHEME does not change generated links"
     Absolute URLs, including the OIDC redirect URI, are always `https://{PHX_HOST}`
@@ -56,6 +56,34 @@ This simplifies configuration by eliminating the need for separate port variable
 
 - `false` - Allow all origins (useful for IP-based access)
 - Comma-separated list of allowed origins
+
+### Local network discovery (mDNS)
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `MDNS_ENABLED` | Advertise the web server's LAN hostname. Accepts `true`, `false`, `1`, or `0`. | `true` |
+| `MDNS_HOSTNAME` | A DNS label such as `media`, or a hostname such as `media.local`. | `mydia.local` |
+
+With no mDNS settings, open **http://mydia.local:4000** from an mDNS-capable
+device on the same LAN. Use your configured `PORT` if it differs from 4000;
+mDNS resolves the hostname, it does not change the HTTP port. Restart Mydia
+after changing either setting. Names are case-insensitive and must contain
+1–63 letters, digits or hyphens, without a leading or trailing hyphen. Use
+different names for multiple Mydia instances on one network to avoid collisions.
+
+The responder needs IPv4 multicast UDP port 5353 on the LAN. A Docker bridge
+network does not expose this multicast traffic to your LAN: use Linux host
+networking (`network_mode: host`, removing `ports:` mappings), a LAN-attached
+macvlan network, or advertise the hostname separately on the host. Merely
+publishing UDP port 5353 is not sufficient. Docker Desktop networking may not
+carry LAN multicast; use a host-side advertiser in that case. Firewalls and
+Wi-Fi client isolation can also prevent discovery.
+
+The default WebSocket origin allowlist includes the enabled mDNS hostname.
+If you set `PHX_CHECK_ORIGIN` explicitly, include the mDNS URL in that list to
+use LiveView through it. `PHX_HOST`, public URLs and TLS certificates are not
+changed by this setting. This is LAN discovery, independent of player/iroh
+remote access, and is disabled for tests and maintenance commands.
 
 ## Media Library
 

@@ -292,7 +292,9 @@ defmodule Mydia.Application do
         # Start a worker by calling: Mydia.Worker.start_link(arg)
         # {Mydia.Worker, arg},
         # Start to serve requests, typically the last entry
-        MydiaWeb.Endpoint
+        MydiaWeb.Endpoint,
+        # Advertise only after the web endpoint has started successfully.
+        Mydia.Mdns
       ]
   end
 

@@ -28,6 +28,12 @@ end
 player_enabled = Mydia.Player.parse_env!(System.get_env("ENABLE_PLAYER"))
 config :mydia, :player_enabled, player_enabled
 
+# LAN hostname discovery is independent of the player and remote access.
+# Tests never claim a hostname, even when a feature test starts the endpoint.
+mdns_config = Mydia.Mdns.from_env!()
+mdns_config = if config_env() == :test, do: %{mdns_config | enabled: false}, else: mdns_config
+config :mydia, Mydia.Mdns, mdns_config
+
 # Optional admin key for the Library API. Read at the top level, not inside a
 # config_env() == :prod block: runtime.exs runs for every environment and the
 # variable is optional everywhere. Unset means the endpoint falls back to
@@ -143,13 +149,9 @@ if config_env() == :prod do
   # Options:
   # - Set PHX_CHECK_ORIGIN=false to disable origin checking (useful for Docker deployments with varying IPs)
   # - Set PHX_CHECK_ORIGIN=https://example.com,https://other.com for specific allowed origins
-  # - If not set, defaults to allowing the configured PHX_HOST with any scheme
+  # - If not set, allows PHX_HOST and the enabled mDNS hostname with any scheme
   check_origin =
-    case System.get_env("PHX_CHECK_ORIGIN") do
-      "false" -> false
-      nil -> ["//#{host}"]
-      origins -> String.split(origins, ",", trim: true)
-    end
+    Mydia.Mdns.check_origin(System.get_env("PHX_CHECK_ORIGIN"), host, mdns_config)
 
   # Configure IP binding - defaults to IPv4 for Docker compatibility
   # Set PHX_IP="::" for IPv6, or PHX_IP="0.0.0.0" for explicit IPv4
