@@ -171,6 +171,11 @@ in
     gnumake
     pkg-config
 
+    # usenet-dl currently pulls native-tls through reqwest. Include headers
+    # and pkg-config metadata for the managed Usenet engine's host checks.
+    openssl
+    openssl.dev
+
     # deps + general utilities
     git
     curl
