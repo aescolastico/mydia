@@ -68,6 +68,7 @@ defmodule Mydia.Settings.DownloadClientConfig do
     :qbittorrent,
     :transmission,
     :rqbit,
+    :usenet,
     :rtorrent,
     :blackhole,
     :sabnzbd,
@@ -164,10 +165,15 @@ defmodule Mydia.Settings.DownloadClientConfig do
   # merged by name.
   defp validate_reserved_name(changeset) do
     validate_change(changeset, :name, fn :name, name ->
-      if Mydia.Downloads.BuiltIn.reserved_name?(name) do
-        [name: "is reserved for the built-in torrent client"]
-      else
-        []
+      cond do
+        Mydia.Downloads.BuiltIn.reserved_name?(name) ->
+          [name: "is reserved for the built-in torrent client"]
+
+        String.downcase(String.trim(name)) == String.downcase(Mydia.Downloads.Usenet.name()) ->
+          [name: "is reserved for the built-in Usenet client"]
+
+        true ->
+          []
       end
     end)
   end

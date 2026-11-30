@@ -55,7 +55,8 @@ defmodule Mydia.Jobs.StartupJitterTest do
     # run. They read no attempt number, and the attempt-gating guard below
     # still covers their files.
     @allowed_snoozes [
-      {"lib/mydia/jobs/media_import.ex", "{:snooze, @partial_wait_seconds}"}
+      {"lib/mydia/jobs/media_import.ex", "{:snooze, @partial_wait_seconds}"},
+      {"lib/mydia/jobs/usenet_cleanup.ex", "{:snooze, @retry_seconds}"}
     ]
 
     test "every snooze in lib/ goes through StartupJitter" do

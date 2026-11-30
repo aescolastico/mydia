@@ -473,7 +473,7 @@ defmodule Mydia.Jobs.DownloadMonitor do
       record_blacklist_entry(download, failure_slug)
 
       # Delete the download record - downloads table is ephemeral
-      case Downloads.delete_download(download) do
+      case Mydia.Downloads.Usenet.Recovery.delete_failed(download) do
         {:ok, _deleted} ->
           Logger.info("Download removed from queue (failed)",
             download_id: download_map.id,

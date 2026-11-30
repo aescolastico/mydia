@@ -10,6 +10,8 @@ defmodule MydiaWeb.AdminDownloadClientsLive.Index do
   alias MydiaWeb.AdminDownloadClientsLive.BuiltInEvents
   alias MydiaWeb.OperationErrors
 
+  alias MydiaWeb.AdminDownloadClientsLive.UsenetEvents
+  @usenet_events UsenetEvents.events()
   @built_in_events BuiltInEvents.events()
 
   @impl true
@@ -20,6 +22,7 @@ defmodule MydiaWeb.AdminDownloadClientsLive.Index do
      |> assign(:pending_delete_download_client, nil)
      |> assign(:pending_delete_download_count, 0)
      |> BuiltInEvents.mount()
+     |> UsenetEvents.mount()
      |> load_data()}
   end
 
@@ -32,15 +35,24 @@ defmodule MydiaWeb.AdminDownloadClientsLive.Index do
   def handle_info({:built_in_status, status}, socket),
     do: {:noreply, BuiltInEvents.put_status(socket, status)}
 
+  def handle_info({:usenet_status, status}, socket),
+    do: {:noreply, assign(socket, :usenet_status, status)}
+
   @impl true
   def handle_async(:built_in_applied, _result, socket),
     do: {:noreply, BuiltInEvents.refresh(socket)}
+
+  def handle_async(action, result, socket) when action in [:usenet_test, :usenet_save],
+    do: {:noreply, UsenetEvents.finished(socket, action, result)}
 
   ## Built-in client settings
 
   @impl true
   def handle_event(event, params, socket) when event in @built_in_events,
     do: {:noreply, BuiltInEvents.handle_event(event, params, socket)}
+
+  def handle_event(event, params, socket) when event in @usenet_events,
+    do: {:noreply, UsenetEvents.handle_event(event, params, socket)}
 
   ## Download Client Events
 
@@ -414,7 +426,9 @@ defmodule MydiaWeb.AdminDownloadClientsLive.Index do
   ## Private Helpers
 
   defp load_data(socket) do
-    download_clients = Settings.list_download_client_configs()
+    download_clients =
+      Settings.list_download_client_configs() |> Enum.reject(&(&1.type == :usenet))
+
     client_health = get_client_health_status(download_clients)
 
     socket

@@ -321,7 +321,8 @@ defmodule Mydia.Application do
     if Application.get_env(:mydia, :start_health_monitors, true) do
       [
         {DynamicSupervisor, name: Mydia.Downloads.BuiltIn.Instances, strategy: :one_for_one},
-        Mydia.Downloads.BuiltIn.Manager
+        Mydia.Downloads.BuiltIn.Manager,
+        Mydia.Downloads.Usenet.Manager
       ]
     else
       []

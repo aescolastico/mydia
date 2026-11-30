@@ -180,6 +180,7 @@ msgstr ""
 #: lib/mydia_web/live/admin_download_clients_live/built_in_form_components.ex:92
 #: lib/mydia_web/live/admin_download_clients_live/components.ex:182
 #: lib/mydia_web/live/admin_download_clients_live/download_client_modal_components.ex:390
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:205
 #: lib/mydia_web/live/admin_duplicates_live/components.ex:334
 #: lib/mydia_web/live/admin_duplicates_live/review_components.ex:123
 #: lib/mydia_web/live/admin_import_lists_live/modal_components.ex:207
@@ -223,7 +224,7 @@ msgstr ""
 #: lib/mydia_web/live/downloads_live/components.ex:123
 #: lib/mydia_web/live/downloads_live/components.ex:297
 #: lib/mydia_web/live/downloads_live/index.html.heex:35
-#: lib/mydia_web/live/downloads_live/index.html.heex:762
+#: lib/mydia_web/live/downloads_live/index.html.heex:773
 #: lib/mydia_web/live/import_media_live/components.ex:673
 #: lib/mydia_web/live/import_media_live/match_search_modal.ex:128
 #: lib/mydia_web/live/integrations_live/index.html.heex:99
@@ -1420,6 +1421,7 @@ msgstr ""
 
 #: lib/mydia_web/controllers/session_html/new.html.heex:23
 #: lib/mydia_web/live/admin_download_clients_live/connection_fields_components.ex:192
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:111
 #: lib/mydia_web/live/admin_indexers_live/library_browser_components.ex:171
 #: lib/mydia_web/live/admin_indexers_live/library_config_components.ex:46
 #: lib/mydia_web/live/admin_subtitle_providers_live/components.ex:231
@@ -1587,6 +1589,7 @@ msgstr ""
 #: lib/mydia_web/controllers/session_html/new.html.heex:38
 #: lib/mydia_web/live/admin_download_clients_live/connection_fields_components.ex:197
 #: lib/mydia_web/live/admin_download_clients_live/seedbox_components.ex:168
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:118
 #: lib/mydia_web/live/admin_indexers_live/library_browser_components.ex:183
 #: lib/mydia_web/live/admin_indexers_live/library_config_components.ex:58
 #: lib/mydia_web/live/admin_subtitle_providers_live/components.ex:236
@@ -2847,7 +2850,7 @@ msgid_plural "Also deletes %{count} files outside these folders."
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:748
+#: lib/mydia_web/live/downloads_live/index.html.heex:759
 #, elixir-autogen, elixir-format
 msgid "Also permanently delete the downloaded files from disk"
 msgstr ""
@@ -3422,7 +3425,7 @@ msgstr[1] ""
 msgid "Clear All"
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:771
+#: lib/mydia_web/live/downloads_live/index.html.heex:782
 #, elixir-autogen, elixir-format
 msgid "Clear Completed"
 msgstr ""
@@ -3437,7 +3440,7 @@ msgstr ""
 msgid "Clear all unresolved scan results for this library? Dismissed decisions and imported media will not be removed."
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:770
+#: lib/mydia_web/live/downloads_live/index.html.heex:781
 #, elixir-autogen, elixir-format
 msgid "Clear and Delete Files"
 msgstr ""
@@ -3447,7 +3450,7 @@ msgstr ""
 msgid "Clear completed download"
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:726
+#: lib/mydia_web/live/downloads_live/index.html.heex:737
 #, elixir-autogen, elixir-format
 msgid "Clear completed downloads"
 msgstr ""
@@ -3903,7 +3906,7 @@ msgstr ""
 msgid "Could not queue the delete: %{reason}"
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:655
+#: lib/mydia_web/live/downloads_live/index.html.heex:666
 #, elixir-autogen, elixir-format
 msgid "Could not read %{clients}. This list may be incomplete."
 msgstr ""
@@ -6840,7 +6843,7 @@ msgstr ""
 msgid "Not Set"
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:689
+#: lib/mydia_web/live/downloads_live/index.html.heex:700
 #, elixir-autogen, elixir-format
 msgid "Not adopted by client setting"
 msgstr ""
@@ -8149,7 +8152,7 @@ msgstr ""
 msgid "Requesting..."
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:647
+#: lib/mydia_web/live/downloads_live/index.html.heex:658
 #: lib/mydia_web/live/media_live/show/subtitle_modal.ex:100
 #, elixir-autogen, elixir-format
 msgid "Rescan"
@@ -8603,7 +8606,7 @@ msgstr ""
 msgid "Search for movies, TV shows, or specific releases..."
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:709
+#: lib/mydia_web/live/downloads_live/index.html.heex:720
 #, elixir-autogen, elixir-format
 msgid "Search library to match"
 msgstr ""
@@ -8777,7 +8780,7 @@ msgstr ""
 
 #: lib/mydia_web/live/activity_live/index.ex:474
 #: lib/mydia_web/live/downloads_live/detail_drawer.ex:152
-#: lib/mydia_web/live/downloads_live/index.html.heex:510
+#: lib/mydia_web/live/downloads_live/index.html.heex:513
 #: lib/mydia_web/live/media_live/show/manual_search_components.ex:263
 #: lib/mydia_web/live/search_live/index.html.heex:557
 #, elixir-autogen, elixir-format
@@ -8969,7 +8972,7 @@ msgstr ""
 msgid "Setup stopped unexpectedly. Try again."
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:524
+#: lib/mydia_web/live/downloads_live/index.html.heex:534
 #, elixir-autogen, elixir-format
 msgid "Share ratio"
 msgstr ""
@@ -9050,7 +9053,7 @@ msgstr ""
 #: lib/mydia_web/live/admin_system_live/components.ex:135
 #: lib/mydia_web/live/downloads_live/detail_drawer.ex:149
 #: lib/mydia_web/live/downloads_live/index.html.heex:498
-#: lib/mydia_web/live/downloads_live/index.html.heex:531
+#: lib/mydia_web/live/downloads_live/index.html.heex:542
 #: lib/mydia_web/live/media_live/index.html.heex:456
 #: lib/mydia_web/live/media_live/show/manual_search_components.ex:66
 #: lib/mydia_web/live/media_live/show/modals.ex:471
@@ -9750,14 +9753,14 @@ msgstr ""
 msgid "These servers still work, but they are declared through %{env} or %{yaml}, which will stop being read for Plex in a future release:"
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:733
+#: lib/mydia_web/live/downloads_live/index.html.heex:744
 #, elixir-autogen, elixir-format
 msgid "This clears %{count} completed download from the queue and removes it from the download client."
 msgid_plural "This clears %{count} completed downloads from the queue and removes them from the download client."
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:685
+#: lib/mydia_web/live/downloads_live/index.html.heex:696
 #, elixir-autogen, elixir-format
 msgid "This client's External torrents setting tells Mydia not to adopt it"
 msgstr ""
@@ -9837,7 +9840,7 @@ msgstr ""
 msgid "This may take a few seconds"
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:753
+#: lib/mydia_web/live/downloads_live/index.html.heex:764
 #, elixir-autogen, elixir-format
 msgid "This permanently deletes files for %{count} download from disk. This cannot be undone."
 msgid_plural "This permanently deletes files for %{count} downloads from disk. This cannot be undone."
@@ -9991,7 +9994,7 @@ msgstr ""
 msgid "Torrents in your clients that Mydia does not manage will appear here"
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:637
+#: lib/mydia_web/live/downloads_live/index.html.heex:648
 #, elixir-autogen, elixir-format
 msgid "Torrents in your download clients that Mydia does not manage. They are not tracked and nothing is imported from them."
 msgstr ""
@@ -10248,7 +10251,7 @@ msgstr ""
 msgid "Upload one file at a time"
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:519
+#: lib/mydia_web/live/downloads_live/index.html.heex:525
 #: lib/mydia_web/live/downloads_live/sorting.ex:37
 #, elixir-autogen, elixir-format
 msgid "Upload speed"
@@ -11135,7 +11138,7 @@ msgstr ""
 
 #: lib/mydia_web/live/downloads_live/detail_drawer.ex:370
 #: lib/mydia_web/live/downloads_live/index.html.heex:103
-#: lib/mydia_web/live/downloads_live/index.html.heex:540
+#: lib/mydia_web/live/downloads_live/index.html.heex:551
 #: lib/mydia_web/live/downloads_live/list_view.ex:37
 #, elixir-autogen, elixir-format
 msgctxt "download"
@@ -13512,7 +13515,7 @@ msgstr ""
 msgid "Cannot delete runtime-configured clients"
 msgstr ""
 
-#: lib/mydia_web/live/admin_download_clients_live/index.ex:164
+#: lib/mydia_web/live/admin_download_clients_live/index.ex:176
 #, elixir-autogen, elixir-format
 msgid "Cannot delete runtime-configured download client. This client is configured via environment variables and is read-only in the UI."
 msgstr ""
@@ -13562,7 +13565,7 @@ msgstr ""
 msgid "Cannot edit runtime-configured clients"
 msgstr ""
 
-#: lib/mydia_web/live/admin_download_clients_live/index.ex:93
+#: lib/mydia_web/live/admin_download_clients_live/index.ex:105
 #, elixir-autogen, elixir-format
 msgid "Cannot edit runtime-configured download client. This client is configured via environment variables and is read-only in the UI."
 msgstr ""
@@ -13766,7 +13769,7 @@ msgstr ""
 msgid "Configuration - API Keys"
 msgstr ""
 
-#: lib/mydia_web/live/admin_download_clients_live/index.ex:19
+#: lib/mydia_web/live/admin_download_clients_live/index.ex:21
 #, elixir-autogen, elixir-format
 msgid "Configuration - Download Clients"
 msgstr ""
@@ -13847,6 +13850,7 @@ msgid "Configuration saved successfully"
 msgstr ""
 
 #: lib/mydia_web/live/admin_download_clients_live/built_in_components.ex:61
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:28
 #: lib/mydia_web/live/admin_indexers_live/components.ex:346
 #: lib/mydia_web/live/admin_indexers_live/library_browser_components.ex:270
 #, elixir-autogen, elixir-format
@@ -13972,8 +13976,8 @@ msgstr ""
 msgid "Connection error: %{reason}"
 msgstr ""
 
-#: lib/mydia_web/live/admin_download_clients_live/index.ex:293
-#: lib/mydia_web/live/admin_download_clients_live/index.ex:373
+#: lib/mydia_web/live/admin_download_clients_live/index.ex:305
+#: lib/mydia_web/live/admin_download_clients_live/index.ex:385
 #: lib/mydia_web/live/admin_indexers_live/index.ex:403
 #, elixir-autogen, elixir-format
 msgid "Connection failed: %{error}"
@@ -13990,17 +13994,17 @@ msgstr ""
 msgid "Connection successful!"
 msgstr ""
 
-#: lib/mydia_web/live/admin_download_clients_live/index.ex:437
+#: lib/mydia_web/live/admin_download_clients_live/index.ex:451
 #, elixir-autogen, elixir-format
 msgid "Connection successful! Connected"
 msgstr ""
 
-#: lib/mydia_web/live/admin_download_clients_live/index.ex:434
+#: lib/mydia_web/live/admin_download_clients_live/index.ex:448
 #, elixir-autogen, elixir-format
 msgid "Connection successful! RPC Version: %{version}"
 msgstr ""
 
-#: lib/mydia_web/live/admin_download_clients_live/index.ex:431
+#: lib/mydia_web/live/admin_download_clients_live/index.ex:445
 #: lib/mydia_web/live/admin_indexers_live/index.ex:394
 #, elixir-autogen, elixir-format
 msgid "Connection successful! Version: %{version}"
@@ -14432,6 +14436,7 @@ msgstr ""
 
 #: lib/mydia_web/live/admin_download_clients_live/built_in_components.ex:261
 #: lib/mydia_web/live/admin_download_clients_live/components.ex:78
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:21
 #: lib/mydia_web/live/admin_indexers_live/components.ex:175
 #: lib/mydia_web/live/admin_indexers_live/components.ex:271
 #: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:50
@@ -14493,12 +14498,12 @@ msgstr ""
 msgid "Download cleared"
 msgstr ""
 
-#: lib/mydia_web/live/admin_download_clients_live/index.ex:211
+#: lib/mydia_web/live/admin_download_clients_live/index.ex:223
 #, elixir-autogen, elixir-format
 msgid "Download client deleted successfully"
 msgstr ""
 
-#: lib/mydia_web/live/admin_download_clients_live/index.ex:147
+#: lib/mydia_web/live/admin_download_clients_live/index.ex:159
 #, elixir-autogen, elixir-format
 msgid "Download client saved successfully"
 msgstr ""
@@ -14770,6 +14775,7 @@ msgstr ""
 
 #: lib/mydia_web/live/admin_download_clients_live/components.ex:78
 #: lib/mydia_web/live/admin_download_clients_live/download_client_modal_components.ex:207
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:21
 #: lib/mydia_web/live/admin_import_lists_live/modal_components.ex:198
 #: lib/mydia_web/live/admin_indexers_live/components.ex:175
 #: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:50
@@ -16471,11 +16477,6 @@ msgstr ""
 msgid "No custom formats yet."
 msgstr ""
 
-#: lib/mydia_web/live/admin_download_clients_live/components.ex:17
-#, elixir-autogen, elixir-format
-msgid "No download clients configured yet. Add qBittorrent or Transmission to get started."
-msgstr ""
-
 #: lib/mydia_web/live/admin_download_clients_live/components.ex:173
 #, elixir-autogen, elixir-format
 msgid "No downloads are waiting on this client."
@@ -17286,6 +17287,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: lib/mydia_web/live/admin_download_clients_live/download_client_modal_components.ex:265
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:127
 #: lib/mydia_web/live/admin_indexers_live/modal_components.ex:105
 #: lib/mydia_web/live/admin_subtitle_providers_live/components.ex:205
 #, elixir-autogen, elixir-format
@@ -17948,12 +17950,12 @@ msgstr ""
 msgid "SFTP Username"
 msgstr ""
 
-#: lib/mydia_web/live/admin_download_clients_live/index.ex:409
+#: lib/mydia_web/live/admin_download_clients_live/index.ex:421
 #, elixir-autogen, elixir-format
 msgid "SFTP connection failed: %{reason}"
 msgstr ""
 
-#: lib/mydia_web/live/admin_download_clients_live/index.ex:396
+#: lib/mydia_web/live/admin_download_clients_live/index.ex:408
 #, elixir-autogen, elixir-format
 msgid "SFTP connection successful"
 msgstr ""
@@ -17993,6 +17995,7 @@ msgstr ""
 msgid "Save permissions"
 msgstr ""
 
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:206
 #: lib/mydia_web/live/admin_plugins_live/modal_components.ex:353
 #, elixir-autogen, elixir-format
 msgid "Save settings"
@@ -19230,7 +19233,7 @@ msgstr ""
 msgid "URL Scheme"
 msgstr ""
 
-#: lib/mydia_web/live/admin_download_clients_live/index.ex:454
+#: lib/mydia_web/live/admin_download_clients_live/index.ex:468
 #: lib/mydia_web/live/admin_indexers_live/index.ex:971
 #, elixir-autogen, elixir-format
 msgid "Unable to check health"
@@ -21752,7 +21755,7 @@ msgstr ""
 msgid "Restart"
 msgstr ""
 
-#: lib/mydia_web/live/admin_download_clients_live/index.ex:54
+#: lib/mydia_web/live/admin_download_clients_live/index.ex:66
 #, elixir-autogen, elixir-format
 msgid "Restarting the built-in torrent client"
 msgstr ""
@@ -21772,12 +21775,12 @@ msgstr ""
 msgid "Status unavailable: the built-in torrent client's status could not be read."
 msgstr ""
 
-#: lib/mydia_web/live/admin_download_clients_live/index.ex:61
+#: lib/mydia_web/live/admin_download_clients_live/index.ex:73
 #, elixir-autogen, elixir-format
 msgid "The built-in torrent client has not crashed, so it was not restarted"
 msgstr ""
 
-#: lib/mydia_web/live/admin_download_clients_live/index.ex:67
+#: lib/mydia_web/live/admin_download_clients_live/index.ex:79
 #, elixir-autogen, elixir-format
 msgid "The built-in torrent client is not running"
 msgstr ""
@@ -22110,6 +22113,7 @@ msgstr ""
 
 #: lib/mydia_web/live/admin_download_clients_live/built_in_form_components.ex:202
 #: lib/mydia_web/live/admin_download_clients_live/built_in_form_components.ex:211
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:157
 #, elixir-autogen, elixir-format
 msgid "Unlimited"
 msgstr ""
@@ -22226,6 +22230,178 @@ msgid "Grabs that would leave less than this free are refused, and downloads pau
 msgstr ""
 
 #: lib/mydia_web/live/admin_download_clients_live/built_in_form_components.ex:180
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:163
 #, elixir-autogen, elixir-format
 msgid "Keep free (GB)"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:86
+#, elixir-autogen, elixir-format
+msgid "Add provider"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:41
+#, elixir-autogen, elixir-format
+msgid "Add your Usenet providers, test the connection, then enable."
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:141
+#, elixir-autogen, elixir-format
+msgid "All provider connections passed"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:16
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:61
+#, elixir-autogen, elixir-format
+msgid "Built-in Usenet"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:212
+#, elixir-autogen, elixir-format
+msgid "Checking Usenet configuration…"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:169
+#, elixir-autogen, elixir-format
+msgid "Client priority"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:150
+#, elixir-autogen, elixir-format
+msgid "Concurrent downloads"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:125
+#, elixir-autogen, elixir-format
+msgid "Connections"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:145
+#, elixir-autogen, elixir-format
+msgid "Download settings"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:175
+#, elixir-autogen, elixir-format
+msgid "Download staging directory"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:74
+#, elixir-autogen, elixir-format
+msgid "Enable Usenet downloads"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:186
+#, elixir-autogen, elixir-format
+msgid "Extract during download (DirectUnpack)"
+msgstr ""
+
+#: lib/mydia_web/live/downloads_live/list_view.ex:329
+#, elixir-autogen, elixir-format
+msgid "Extracting"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:190
+#, elixir-autogen, elixir-format
+msgid "Import always waits for verification and extraction. Download files are cleaned up after a successful library import."
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:119
+#, elixir-autogen, elixir-format
+msgid "Leave blank to keep saved password"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:90
+#, elixir-autogen, elixir-format
+msgid "Lower priority numbers are tried first. Higher numbers provide fallback for missing articles."
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:63
+#, elixir-autogen, elixir-format
+msgid "Mydia chooses releases and handles library import. All provider connections use verified TLS."
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:180
+#, elixir-autogen, elixir-format
+msgid "Persistent state directory"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:79
+#, elixir-autogen, elixir-format
+msgid "Providers"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:134
+#, elixir-autogen, elixir-format
+msgid "Remove provider"
+msgstr ""
+
+#: lib/mydia_web/live/downloads_live/list_view.ex:328
+#, elixir-autogen, elixir-format
+msgid "Repairing"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:206
+#, elixir-autogen, elixir-format
+msgid "Saving…"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:102
+#, elixir-autogen, elixir-format
+msgid "Server hostname"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:202
+#, elixir-autogen, elixir-format
+msgid "Some settings are managed by environment variables and cannot be changed here."
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:156
+#, elixir-autogen, elixir-format
+msgid "Speed limit (KiB/s)"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:49
+#, elixir-autogen, elixir-format
+msgid "Starting or awaiting provider connection"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:106
+#, elixir-autogen, elixir-format
+msgid "TLS port"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:138
+#, elixir-autogen, elixir-format
+msgid "Test providers"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_events.ex:83
+#, elixir-autogen, elixir-format
+msgid "Usenet settings saved"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_events.ex:96
+#, elixir-autogen, elixir-format
+msgid "Usenet setup could not complete. Check provider credentials, TLS connectivity and the installed download tools."
+msgstr ""
+
+#: lib/mydia_web/live/downloads_live/list_view.ex:327
+#, elixir-autogen, elixir-format
+msgid "Verifying"
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/components.ex:17
+#, elixir-autogen, elixir-format
+msgid "No external download clients configured. Configure a built-in client above or add an external client."
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:44
+#, elixir-autogen, elixir-format
+msgid "Ready to download, repair and extract NZB releases for library import."
+msgstr ""
+
+#: lib/mydia_web/live/admin_download_clients_live/usenet_components.ex:47
+#, elixir-autogen, elixir-format
+msgid "The Usenet engine or repair and extraction tools are unavailable."
 msgstr ""

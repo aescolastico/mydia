@@ -11,12 +11,22 @@
       off_reason={@built_in_off_reason}
       enable_locked?={@built_in_enable_locked?}
     />
+    <MydiaWeb.AdminDownloadClientsLive.UsenetComponents.panel
+      enabled={@usenet_enabled}
+      status={@usenet_status}
+    />
+    <MydiaWeb.AdminDownloadClientsLive.UsenetComponents.settings_modal
+      :if={@usenet_open}
+      form={@usenet_form}
+      passwords={@usenet_passwords}
+      busy={@usenet_busy}
+      test_result={@usenet_test_result}
+    />
     <MydiaWeb.AdminDownloadClientsLive.Components.download_clients_tab
       download_clients={@download_clients}
       client_health={@client_health}
     />
 
-    <%!-- Download Client Modal --%>
     <%= if assigns[:show_download_client_modal] do %>
       <MydiaWeb.AdminDownloadClientsLive.DownloadClientModalComponents.download_client_modal
         download_client_form={@download_client_form}

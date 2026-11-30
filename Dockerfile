@@ -191,6 +191,14 @@ RUN --mount=type=cache,target=/root/.cargo/registry,sharing=locked \
     --mount=type=cache,target=/root/.cargo/git,sharing=locked \
     cargo install rqbit --version "${RQBIT_VERSION}" --locked --root /out
 
+# Native Usenet engine: private API, no standalone web UI.
+FROM toolchain AS usenet
+RUN apk add --no-cache openssl-dev openssl-libs-static
+COPY native/mydia_usenet /app/native/mydia_usenet
+RUN --mount=type=cache,target=/root/.cargo/registry,sharing=locked \
+    cd /app/native/mydia_usenet && cargo build --release --locked && \
+    mkdir -p /out && cp target/release/mydia_usenet /out/mydia_usenet
+
 # ── gluetun: patched for split tunnelling (vendor/gluetun/README.md) ─────────
 FROM golang:1.26-alpine AS gluetun
 RUN apk add --no-cache git
@@ -442,6 +450,8 @@ LABEL org.opencontainers.image.title="Mydia" \
 ARG TARGETARCH
 RUN apk add --no-cache \
     sqlite \
+    par2cmdline \
+    7zip \
     libpq \
     curl \
     ca-certificates \
@@ -467,6 +477,7 @@ RUN addgroup -g 1000 mydia && \
     adduser -D -u 1000 -G mydia mydia
 
 COPY --from=rqbit /out/bin/rqbit /usr/local/bin/rqbit
+COPY --from=usenet /out/mydia_usenet /usr/local/bin/mydia_usenet
 COPY --from=gluetun /out/gluetun /usr/local/bin/gluetun
 # gluetun execs OpenVPN as openvpn2.6 (or openvpn2.5), names upstream's image
 # provides and Alpine's package does not.

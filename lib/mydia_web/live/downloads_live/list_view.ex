@@ -322,7 +322,15 @@ defmodule MydiaWeb.DownloadsLive.ListView do
     if soft_stalled?(download) do
       {status_badge_class("stalled"), status_label("stalled")}
     else
-      {status_badge_class(download.status), status_label(download.status)}
+      label =
+        case Map.get(download, :processing_stage) do
+          "verifying" -> gettext("Verifying")
+          "repairing" -> gettext("Repairing")
+          "extracting" -> gettext("Extracting")
+          _ -> status_label(download.status)
+        end
+
+      {status_badge_class(download.status), label}
     end
   end
 

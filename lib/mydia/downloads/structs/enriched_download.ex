@@ -33,6 +33,7 @@ defmodule Mydia.Downloads.Structs.EnrichedDownload do
     # Real-time status fields
     :status,
     :progress,
+    :processing_stage,
     :download_speed,
     :upload_speed,
     :eta,

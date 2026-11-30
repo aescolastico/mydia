@@ -79,6 +79,7 @@ defmodule Mydia.Settings.ConfigSetting do
     :general,
     :flaresolverr,
     :built_in_torrent,
+    :built_in_usenet,
     :remote_access,
     :cardigann
   ]

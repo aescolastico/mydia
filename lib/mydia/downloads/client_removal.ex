@@ -36,7 +36,7 @@ defmodule Mydia.Downloads.ClientRemoval do
 
   def seed_aware_type?(type) when is_atom(type), do: type in @seed_aware
 
-  @non_seeding ~w(sabnzbd nzbget debrid)a
+  @non_seeding ~w(sabnzbd nzbget usenet debrid)a
 
   def non_seeding_type?(type) when is_atom(type), do: type in @non_seeding
 
@@ -60,7 +60,7 @@ defmodule Mydia.Downloads.ClientRemoval do
 
   def import_consumes_source?(%Download{}), do: false
 
-  @job_folder_types ~w(sabnzbd nzbget)a
+  @job_folder_types ~w(sabnzbd nzbget usenet)a
 
   @doc """
   True when the download's client writes one folder per job (SABnzbd, NZBGet).

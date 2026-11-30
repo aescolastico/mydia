@@ -224,7 +224,7 @@ defmodule MydiaWeb.AdminSettingsLive.Components do
             {if @setting.value, do: gettext("Enabled"), else: gettext("Disabled")}
           </span>
         <% end %>
-      <% String.contains?(@setting.key, "secret") or String.contains?(@setting.key, "key") -> %>
+      <% @setting.key == "built_in_usenet.providers" or String.contains?(@setting.key, "password") or String.contains?(@setting.key, "secret") or String.contains?(@setting.key, "key") -> %>
         <span class="opacity-40 font-mono">
           <.icon name="hero-lock-closed" class="w-4 h-4 inline" /> ••••••••
         </span>

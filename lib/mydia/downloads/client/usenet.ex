@@ -1,0 +1,122 @@
+defmodule Mydia.Downloads.Client.Usenet do
+  @moduledoc "Adapter for Mydia's private native NZB engine."
+  @behaviour Mydia.Downloads.Client
+  alias Mydia.Downloads.Client.Error
+  alias Mydia.Downloads.Structs.{DownloadStatus, ClientInfo}
+  @impl true
+  def supported_protocols, do: [:nzb]
+  @impl true
+  def test_connection(config) do
+    with {:ok, body} <- request(config, :get, "/health"),
+         do: {:ok, ClientInfo.new(version: body["version"], api_version: "1")}
+  end
+
+  @impl true
+  def add_torrent(config, input, opts \\ [])
+
+  def add_torrent(config, {:file, content, :nzb}, opts),
+    do: add_torrent(config, {:file, content}, opts)
+
+  def add_torrent(config, {:file, content}, opts) when is_binary(content) do
+    name = (opts[:title] || "Mydia release") |> String.replace(~r{[/\\]}, "_")
+
+    with {:ok, %{"id" => id}} <-
+           request(config, :post, "/downloads", json: %{nzb: content, name: name}),
+         do: {:ok, id}
+  end
+
+  def add_torrent(_config, _input, _opts),
+    do: {:error, Error.invalid_config("Expected NZB content from Mydia's indexer")}
+
+  @impl true
+  def get_status(config, id) do
+    with {:ok, body} <- request(config, :get, path(id)), do: {:ok, decode(body)}
+  end
+
+  @impl true
+  def list_torrents(config, _opts \\ []) do
+    with {:ok, body} when is_list(body) <- request(config, :get, "/downloads"),
+         do: {:ok, Enum.map(body, &decode/1)}
+  end
+
+  @impl true
+  def pause_torrent(config, id), do: action(config, :post, path(id) <> "/pause")
+  @impl true
+  def resume_torrent(config, id), do: action(config, :post, path(id) <> "/resume")
+  @impl true
+  def remove_torrent(config, id, opts \\ []) do
+    action(
+      config,
+      :delete,
+      path(id) <> "?delete_files=#{Keyword.get(opts, :delete_files, false)}"
+    )
+  end
+
+  defp action(config, method, path) do
+    with {:ok, _} <- request(config, method, path), do: :ok
+  end
+
+  defp path(id), do: "/downloads/" <> URI.encode(to_string(id), &URI.char_unreserved?/1)
+
+  defp request(config, method, path, opts \\ []) do
+    options =
+      [
+        method: method,
+        url: "http://127.0.0.1:#{config.port}#{path}",
+        auth: {:bearer, Map.get(config, :api_key) || get_in(config, [:options, :api_key]) || ""},
+        receive_timeout: 30_000,
+        connect_options: [timeout: 3_000],
+        retry: false
+      ] ++ opts
+
+    case Req.request(options) do
+      {:ok, %{status: status, body: body}} when status in 200..299 ->
+        {:ok, body}
+
+      {:ok, %{status: 404}} ->
+        {:error, Error.not_found("Download not found")}
+
+      {:ok, _} ->
+        {:error, Error.api_error("Native Usenet operation could not complete")}
+
+      {:error, _} ->
+        {:error, Error.connection_failed("Native Usenet client is starting or unavailable")}
+    end
+  end
+
+  @doc false
+  def decode(body) do
+    state = parse_state(body["state"])
+
+    DownloadStatus.new(
+      id: body["id"],
+      name: body["name"],
+      state: state,
+      processing_stage: body["stage"],
+      progress: if(state == :completed, do: 100.0, else: number(body, "progress") * 1.0),
+      download_speed: number(body, "speed"),
+      upload_speed: 0,
+      downloaded: number(body, "downloaded"),
+      uploaded: 0,
+      size: number(body, "size"),
+      ratio: 0.0,
+      save_path: body["path"],
+      files: if(state == :completed and is_binary(body["path"]), do: [body["path"]], else: nil),
+      failure_detail: body["error"],
+      added_at: timestamp(body["added_at"]),
+      completed_at: timestamp(body["completed_at"])
+    )
+  end
+
+  defp number(body, key), do: body[key] || 0
+  defp parse_state("complete"), do: :completed
+  defp parse_state("processing"), do: :checking
+  defp parse_state("queued"), do: :queued
+  defp parse_state("downloading"), do: :downloading
+  defp parse_state("paused"), do: :paused
+  defp parse_state("failed"), do: :error
+  defp parse_state(_), do: :unknown
+
+  defp timestamp(value) when is_integer(value), do: DateTime.from_unix!(value)
+  defp timestamp(_), do: nil
+end

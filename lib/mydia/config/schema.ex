@@ -318,14 +318,12 @@ defmodule Mydia.Config.Schema do
     end
 
     embeds_one :flaresolverr, Mydia.Config.Schema.FlareSolverr, on_replace: :update
+    embeds_one :built_in_usenet, Mydia.Config.Schema.BuiltInUsenet, on_replace: :update
     embeds_one :built_in_torrent, Mydia.Config.Schema.BuiltInTorrent, on_replace: :update
     embeds_one :cardigann, Mydia.Config.Schema.Cardigann, on_replace: :update
     embeds_one :ui, Mydia.Config.Schema.Ui, on_replace: :update
 
-    # Whether this server runs its p2p node and accepts pairing. It only counts
-    # while the player is on, and that switch (ENABLE_PLAYER) is not part of
-    # this schema on purpose: see Mydia.Player. ENABLE_REMOTE_ACCESS overrides
-    # the admin toggle that writes this.
+    # P2P also requires the player; ENABLE_REMOTE_ACCESS overrides this toggle.
     embeds_one :remote_access, RemoteAccess, on_replace: :update, primary_key: false do
       @type t :: %__MODULE__{}
       field :enabled, :boolean, default: true
@@ -490,6 +488,7 @@ defmodule Mydia.Config.Schema do
     |> cast_embed(:oban, with: &oban_changeset/2)
     |> cast_embed(:plugins, with: &plugins_changeset/2)
     |> cast_embed(:flaresolverr)
+    |> cast_embed(:built_in_usenet)
     |> cast_embed(:built_in_torrent)
     |> cast_embed(:cardigann)
     |> cast_embed(:remote_access, with: &remote_access_changeset/2)
@@ -1051,12 +1050,12 @@ defmodule Mydia.Config.Schema do
       oban: %__MODULE__.Oban{},
       plugins: %__MODULE__.Plugins{},
       flaresolverr: %__MODULE__.FlareSolverr{},
+      built_in_usenet: %__MODULE__.BuiltInUsenet{},
       built_in_torrent: %__MODULE__.BuiltInTorrent{},
       cardigann: %__MODULE__.Cardigann{},
       remote_access: %__MODULE__.RemoteAccess{}
     }
 
-    # Run through changeset to apply defaults from field definitions
     changeset = changeset(base_config, %{})
 
     if changeset.valid?, do: Ecto.Changeset.apply_changes(changeset), else: base_config

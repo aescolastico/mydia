@@ -15,7 +15,7 @@ defmodule MydiaWeb.AdminDownloadClientsLive.Components do
     <.admin_list id="download-clients" items={@download_clients}>
       <:empty>
         {gettext(
-          "No download clients configured yet. Add qBittorrent or Transmission to get started."
+          "No external download clients configured. Configure a built-in client above or add an external client."
         )}
       </:empty>
       <:row :let={client}>

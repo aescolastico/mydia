@@ -32,6 +32,7 @@ defmodule Mydia.Config.Schema.DownloadClientChangeset do
       :qbittorrent,
       :transmission,
       :rqbit,
+      :usenet,
       :rtorrent,
       :http,
       :sabnzbd,

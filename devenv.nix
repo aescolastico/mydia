@@ -161,6 +161,8 @@ in
     # Built-in torrent engine, started by Mydia in the native dev loop. The
     # VPN is Docker-only.
     rqbit
+    par2cmdline
+    p7zip
 
     # Media processing
     ffmpeg
@@ -270,6 +272,9 @@ in
     MYDIA_TORRENT_PORT = lib.mkDefault (toString torrentPeerPort);
     MYDIA_TORRENT_STATE_PATH = lib.mkDefault "${config.devenv.state}/rqbit";
     MYDIA_TORRENT_DOWNLOAD_PATH = lib.mkDefault "${config.devenv.state}/downloads";
+    MYDIA_USENET_API_PORT = lib.mkDefault (toString (portBase + 8));
+    MYDIA_USENET_STATE_PATH = lib.mkDefault "${config.devenv.state}/usenet";
+    MYDIA_USENET_DOWNLOAD_PATH = lib.mkDefault "${config.devenv.state}/usenet-downloads";
 
     # Postgres connection details (read by config/dev.exs only under
     # DATABASE_TYPE=postgres). devenv's Postgres bootstraps a superuser role

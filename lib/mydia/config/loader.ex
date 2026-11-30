@@ -106,8 +106,6 @@ defmodule Mydia.Config.Loader do
     end
   end
 
-  ## Private Functions
-
   defp default_config_path do
     Path.join([:code.priv_dir(:mydia) |> to_string(), "..", "config", "config.yml"])
     |> Path.expand()
@@ -264,6 +262,7 @@ defmodule Mydia.Config.Loader do
       logging: load_logging_env(),
       oban: load_oban_env(),
       flaresolverr: load_flaresolverr_env(),
+      built_in_usenet: Mydia.Config.Env.BuiltInUsenetEnv.load(),
       built_in_torrent: Mydia.Config.Env.BuiltInTorrentEnv.load(),
       cardigann: Mydia.Config.Env.CardigannEnv.load(),
       remote_access: load_remote_access_env(),

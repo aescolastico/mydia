@@ -672,10 +672,9 @@ defmodule Mydia.Downloads.History do
   # Nothing else clears orphan state on that route, so without this the row
   # keeps a false error message forever, stays out of `Download.occupying/1`,
   # and keeps its group in the Issues-tab banner, whose "Clear them" button
-  # would delete the record of a download that is visibly running on the Queue
-  # tab. Naming the row's own client as the adoption candidate routes the heal
-  # through `DownloadMonitor.adopt_download/1`: same writer, same clearing
-  # rule, and its `download_client` write is a no-op.
+  # would delete a running download. Using its own client as the candidate
+  # routes healing through `DownloadMonitor.adopt_download/1`, preserving
+  # the clearing rule without changing `download_client`.
   defp heal_own_client(%EnrichedDownload{} = enriched) do
     if ClientAdoption.orphan_state?(enriched.import_failure_reason, enriched.error_message) do
       with_adoptable_client(enriched, enriched.download_client)
@@ -720,6 +719,7 @@ defmodule Mydia.Downloads.History do
       completed_at: download.completed_at || torrent_status.completed_at,
       client_completed_at: torrent_status.completed_at,
       error_message: download.error_message,
+      processing_stage: Map.get(torrent_status, :processing_stage),
       client_failure_category: torrent_status.failure_category,
       client_error_detail: torrent_status.failure_detail,
       db_completed_at: download.completed_at,

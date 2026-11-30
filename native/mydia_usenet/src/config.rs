@@ -117,7 +117,7 @@ impl EngineConfig {
         config.server.api.cors_origins.clear();
         config.server.api.swagger_ui = false;
         // Empty defaults deliberately leave automation and notifications inert.
-        // The eventual host starts only the transfer queue and private API.
+        // The host starts only the transfer queue and private API.
         Ok(config)
     }
 

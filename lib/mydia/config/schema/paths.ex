@@ -128,7 +128,7 @@ defmodule Mydia.Config.Schema.Paths do
             {:ok, path, casted}
 
           :error ->
-            {:error, "#{key}: #{inspect(value)} is not a valid #{inspect(type)}"}
+            {:error, "#{key}: value has an invalid configuration type"}
         end
 
       :error ->
@@ -159,6 +159,13 @@ defmodule Mydia.Config.Schema.Paths do
   # has always behaved, and how server.url_host records a cleared default.
   defp cast_value(_type, nil), do: {:ok, nil}
   defp cast_value(_type, ""), do: {:ok, nil}
+
+  defp cast_value({:parameterized, {Ecto.Embedded, %{cardinality: :many}}}, value) do
+    case Jason.decode(value) do
+      {:ok, values} when is_list(values) -> {:ok, values}
+      _ -> :error
+    end
+  end
 
   # Array fields arrive comma-separated, matching how the environment layer
   # parses the same fields.

@@ -1,76 +1,98 @@
 # Managed Usenet engine
 
-Initial implementation of Mydia's Rust engine boundary, pinned to `usenet-dl`
-0.4.0 at `c5d79e272bb44d1a00d9d5f4a2d901df9073a85a`, with transitive dependencies
-locked in `Cargo.lock`. This crate is not yet an executable or registered download
-client. Do not enable it in application startup or release packaging yet.
+Mydia's native NZB process embeds `usenet-dl` 0.4.0 and is supervised by
+`Mydia.Downloads.Usenet.Manager`. It participates in the existing download client,
+release selection, monitoring, replacement search and library import flows.
+The patched dependencies and provenance are documented in [vendor/UPSTREAM.md](vendor/UPSTREAM.md).
 
-`EngineConfig` accepts only Mydia-owned settings, validates them without I/O, and
-constructs upstream configuration. Provider order follows stable priority sorting;
-credentials are redacted from debug output. The internal API binds to loopback
-with a required key. Transfer and processing use local staging. Upstream scripts,
-RSS, watched folders, schedules, and automatic cleanup stay disabled. The optional
-DirectUnpack toggle defaults off. The public upstream configuration type contains
-secrets in its `Debug` implementation: never log it.
+## Setup
 
-The eventual process host must preflight executable paths, canonicalize directories
-and reject symlink overlap, create the state directory with appropriate permissions,
-and assign an isolated destination to every submitted job. It must expose a narrow
-control API; starting the entire upstream REST router would expose operations
-outside Mydia's ownership boundary.
-
-## Checks
-
-Inside the repository development environment:
+The Docker image builds and installs `mydia_usenet`, `par2` and `7z`. In native
+development, enter the devenv shell, build the executable and put it on PATH
+before starting Mydia:
 
 ```sh
-cargo test --locked --manifest-path native/mydia_usenet/Cargo.toml
-cargo fmt --manifest-path native/mydia_usenet/Cargo.toml --check
-cargo clippy --locked --manifest-path native/mydia_usenet/Cargo.toml --all-targets --all-features -- -D warnings
+cargo build --locked --manifest-path native/mydia_usenet/Cargo.toml
+export PATH="$PWD/native/mydia_usenet/target/debug:$PATH"
+./dev up
 ```
 
-The real PAR2 repair and encrypted 7z tests require `par2` and `7z` on PATH. They
-are explicitly ignored in the tool-free run; the release compatibility gate must
-run them, not silently skip them:
+Open Configuration → Clients → Built-in Usenet → Configure. Add provider
+hostnames, credentials, connection counts and priorities. Lower priority numbers
+are tried first. Test providers, then explicitly enable the client and save.
+All connections verify TLS certificates; there is no insecure production option.
+The client accepts NZBs only through Mydia's existing acquisition flow.
+
+The form also controls concurrency, speed (KiB/s), free-space reserve, client
+priority and optional DirectUnpack. The provider list is replaced as a whole by
+each higher-priority config layer (YAML → database → environment); stable IDs
+preserve blank passwords when editing. Saved passwords never populate browser
+inputs. `MYDIA_USENET_PROVIDERS` accepts a JSON array of provider records; other
+`MYDIA_USENET_*` names correspond to fields in `BuiltInUsenet.env_vars/0`.
+Environment-managed fields are locked in Settings.
+
+Default state is `/config/usenet`, with staging at `/data/usenet`. Development
+uses isolated per-worktree paths and an API port derived from the worktree base.
+Keep state and staging on persistent storage. Do not relocate them with existing
+jobs: this POC does not migrate queue state or staged files between directories.
+
+## Runtime contract
+
+The executable reads configuration through stdin, so credentials never appear in
+process arguments. Its small bearer-authenticated API binds only to loopback.
+A shutdown line or stdin EOF stops the engine. A state-directory lock prevents
+two processes from opening the same queue; state and staging are canonicalized
+and must not overlap. The manager restarts the child after crashes/config changes.
+
+Each job owns `incomplete/download_<id>` beneath staging. NZB hashes make repeated
+submission idempotent. Transfer checkpoints and explicit pauses survive restart.
+Downloading jobs pause on operational provider errors or low disk and can be
+resumed after correction. Repair/extraction remains `checking` in the common
+model, with Verifying, Repairing and Extracting labels. Only verified, extracted
+output becomes completed and visible to the existing importer.
+
+Successful staging is removed by Mydia after import. A terminal release failure
+schedules the existing replacement search and a durable Oban cleanup job. Cleanup
+waits until a replacement with a client ID exists for the same acquisition;
+an unsuccessful search retains the failed files. No upstream scheduled cleanup,
+RSS, watched folders, scripts, standalone submission UI or independent library
+organization is enabled.
+
+## Validation
+
+Run these inside the development toolchain:
 
 ```sh
+cargo fmt --all --manifest-path native/mydia_usenet/Cargo.toml --check
 cargo test --locked --manifest-path native/mydia_usenet/Cargo.toml -- --include-ignored
+cargo clippy --locked --manifest-path native/mydia_usenet/Cargo.toml --all-targets --all-features -- -D warnings
+./dev mix test test/mydia/downloads/usenet test/mydia_web/live/admin_usenet_test.exs
+./dev mix precommit
 ```
 
-The initial remote Alpine runner used Rust 1.96.0, `par2cmdline`, `7zip`, and
-`openssl-libs-static` (plus its existing compiler and OpenSSL headers). Static
-OpenSSL libraries are necessary for this dependency graph's default musl linking.
-No provider account or live Usenet traffic is used by these tests.
+The real PAR2/7z tests require both tools and must run with `--include-ignored`.
+The initial runner is Alpine x86_64/musl, Rust 1.96.0, Elixir 1.20.4/OTP 29.
+Static musl OpenSSL linking also requires `openssl-libs-static` and headers.
 
-## Compatibility status
+Seventeen Rust tests cover configuration, local TLS/yEnc transfer, missing-article
+fallback, cancellation during a stalled handshake, resumed byte equality, persistence, real PAR2 repair, password-protected
+7z extraction, terminal missing-article failure and ZIP transfer/extraction with
+DirectUnpack both enabled and disabled. The test-only injected pool trusts the
+fixture certificate; production configuration cannot opt into that behavior.
+Application tests cover adapter normalization, layered secrets, replacement/cleanup,
+real library import through the adapter, and Settings/Downloads rendering. A real
+browser run covers multi-provider editing, disabled saves and password redaction.
 
-Executable fixtures establish:
+## POC limits
 
-- Queue ID, explicit pause, and NZB metadata passwords persist across a clean
-  shutdown and reopening the engine database; resume requeues the item.
-- ZIP extraction preserves the input archive for Mydia-owned cleanup.
-- Real PAR2 verification detects damaged bytes and repairs them back to the
-  original contents.
-- Encrypted 7z extraction rejects a wrong password and accepts the NZB password.
+No paid provider account has been used. ARM64, native Nix builds and a full release
+image deployment still need their normal CI/platform checks. RAR is handled by
+the pinned archive implementation but lacks a generated RAR fixture here.
 
-These checks do **not** establish article-level recovery, fallback fetching,
-end-to-end transfer, RAR/DirectUnpack correctness, or safe cancellation during
-processing. Source inspection identifies the following work before integration:
-
-| Area | Finding at the pinned revision | Required follow-up |
-| --- | --- | --- |
-| Provider fallback | `NntpArticleProvider::fetch_articles` returns the first connected pool's fetch result, including an article error; only pool acquisition errors try the next provider. | Implement fallback on missing articles and classify operational errors without blacklisting releases. |
-| Article recovery | `OutputFiles::create` uses `File::create`, truncating existing output, while resume fetches only pending articles. | Preserve and validate checkpointed bytes; reproduce interruption and prove final byte equality. |
-| Completion | Transfer finalization writes `Status::Complete` before launching post-processing. | Make readiness authoritative only after successful processing; polling cannot trust this intermediate state. |
-| DirectUnpack | The successful DirectUnpack branch skips verify/repair/extract and goes to move/cleanup. | Preserve verification/repair requirements and invalidate/re-extract output affected by repair. |
-| Cancellation | `cancel` removes temporary data and the DB row; processing work needs separate coordination. | Implement the requested keep/delete semantics and await processing termination before removal. |
-| NNTP fixture | `ServerConfig.tls` is not forwarded by the upstream conversion; nntp-rs always performs TLS with public WebPKI roots. | Add an injected connector or test trust-root seam for deterministic local TLS fixtures, without weakening production certificate verification. |
-
-An exploratory plaintext NNTP fixture timed out at TLS negotiation, before any
-article fetch. Those timeouts are not evidence that the transfer regressions were
-reproduced. The retained tests exercise only the contracts listed above.
-
-The next milestone is a reproducible patched engine dependency plus the missing
-transfer/processing regression tests. Then add supervision, the Elixir adapter,
-layered settings, cleanup ownership, and the existing Mydia UI integration described
-in `design/plans/2026-11-29-builtin-usenet.md`. The agreed product scope is unchanged.
+DirectUnpack can extract during transfer; final verification and extraction run
+again before publishing completion, so an early extraction never bypasses repair.
+This trades duplicate work for correctness. Pause applies to queued/transferring
+jobs; final repair/extraction cannot be paused. Cancellation waits for active
+processing to finish before removing its files. Low-space pauses require manual
+resume after freeing space. These operational limits are exposed honestly rather
+than treating partial output as a completed download.

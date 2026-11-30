@@ -505,7 +505,10 @@
                     <.icon name="hero-clock" class="size-3 opacity-70" />{format_eta(download.eta)}
                   </span>
                   <span
-                    :if={get_metadata_value(download, "seeders")}
+                    :if={
+                      get_metadata_value(download, "seeders") &&
+                        get_metadata_value(download, "download_protocol") not in [:nzb, "nzb"]
+                    }
                     class="inline-flex items-center gap-1"
                     title={gettext("Seeders")}
                   >
@@ -516,12 +519,20 @@
                   </span>
                 <% end %>
                 <%= if kind == :completed do %>
-                  <span class="inline-flex items-center gap-1" title={gettext("Upload speed")}>
+                  <span
+                    :if={get_metadata_value(download, "download_protocol") not in [:nzb, "nzb"]}
+                    class="inline-flex items-center gap-1"
+                    title={gettext("Upload speed")}
+                  >
                     <.icon name="hero-arrow-up-tray" class="size-3 opacity-70" />{format_speed(
                       download.upload_speed
                     )}
                   </span>
-                  <span class="inline-flex items-center gap-1" title={gettext("Share ratio")}>
+                  <span
+                    :if={get_metadata_value(download, "download_protocol") not in [:nzb, "nzb"]}
+                    class="inline-flex items-center gap-1"
+                    title={gettext("Share ratio")}
+                  >
                     <.icon name="hero-scale" class="size-3 opacity-70" />{format_ratio(
                       download.ratio
                     )}
