@@ -202,7 +202,7 @@ async fn snapshot(host: &Host, row: usenet_dl::db::Download) -> Value {
     json!({"id":row.id.to_string(), "name":row.name, "state":status,
         "stage":if status == Status::Processing { Some(stage) } else { None },
         "progress": row.progress, "size":row.size_bytes, "downloaded":row.downloaded_bytes,
-        "speed":row.speed_bps, "path":if status == Status::Complete { Some(row.destination) } else { None },
+        "speed":if status == Status::Downloading { row.speed_bps } else { 0 }, "path":if status == Status::Complete { Some(row.destination) } else { None },
         "error":row.error_message, "added_at":row.created_at, "completed_at":row.completed_at})
 }
 async fn pause(State(host): State<Host>, Path(id): Path<i64>) -> ApiResult {

@@ -68,10 +68,11 @@ impl UsenetDownloader {
                     }
                     if downloader.check_disk_space(0).await.is_err() {
                         let _ = db
-                            .update_status(id, crate::types::Status::Paused.to_i32())
-                            .await;
-                        let _ = db
-                            .set_error(id, "Low disk space; free space and resume")
+                            .update_status_with_error(
+                                id,
+                                crate::types::Status::Paused.to_i32(),
+                                Some("Low disk space; free space and resume"),
+                            )
                             .await;
                         continue;
                     }

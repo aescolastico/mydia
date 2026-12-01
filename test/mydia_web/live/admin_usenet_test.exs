@@ -108,6 +108,10 @@ defmodule MydiaWeb.AdminUsenetTest do
       |> Plug.Conn.resp(200, ~s({"version":"fixture"}))
     end)
 
+    Bypass.stub(bypass, "GET", "/downloads", fn conn ->
+      conn |> Plug.Conn.put_resp_content_type("application/json") |> Plug.Conn.resp(200, "[]")
+    end)
+
     config = %{
       Mydia.Config.Schema.defaults()
       | built_in_usenet: %BuiltInUsenet{
@@ -120,10 +124,10 @@ defmodule MydiaWeb.AdminUsenetTest do
     Application.put_env(:mydia, :runtime_config, config)
     [client] = Usenet.client_configs()
     {:ok, view, _} = live(conn, ~p"/admin/clients")
-    assert has_element?(view, "#download-client-#{client.id}", "Built-in Usenet")
-    assert has_element?(view, "#download-client-#{client.id}", "Healthy")
-    assert has_element?(view, "#test-download-client-#{client.id}")
-    assert has_element?(view, "#delete-download-client-#{client.id}[disabled]")
+    assert has_element?(view, "[id='download-client-#{client.id}']", "Built-in Usenet")
+    assert has_element?(view, "[id='download-client-#{client.id}']", "Healthy")
+    assert has_element?(view, "[id='test-download-client-#{client.id}']")
+    assert has_element?(view, "[id='delete-download-client-#{client.id}'][disabled]")
     send(view.pid, {:usenet_status, :ready})
     assert has_element?(view, "#usenet-state-badge.badge-success", "Running")
     assert has_element?(view, "#usenet-engine-state", "Running")

@@ -188,9 +188,8 @@ impl UsenetDownloader {
         let error_message = e.to_string();
 
         self.db
-            .update_status(download_id, Status::Failed.to_i32())
+            .update_status_with_error(download_id, Status::Failed.to_i32(), Some(&error_message))
             .await?;
-        self.db.set_error(download_id, &error_message).await?;
 
         self.event_tx
             .send(Event::Failed {

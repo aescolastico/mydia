@@ -97,56 +97,97 @@ pub(super) async fn download_articles(
         failed_articles: Arc::clone(failed_articles),
     };
     let download_start = std::time::Instant::now();
-
-    // Set up background tasks for progress reporting and DB updates
-    let (progress_task, batch_tx, batch_task) = spawn_background_tasks(
-        id,
-        total_articles,
-        total_size_bytes,
-        download_start,
-        &counters,
-        ctx,
-    );
-
-    // Spawn fast-fail watcher: if most articles in an early sample are missing, cancel early
+    // User/shutdown cancellation remains on the parent. A content abort can
+    // stop transfer without masquerading as an explicit pause in finalization.
+    let mut transfer_ctx = ctx.clone();
+    transfer_ctx.cancel_token = ctx.cancel_token.child_token();
+    // A partial sample cannot establish repairability. Only fast-fail a single
+    // plain media file (no recovery files); archives/parity get a full attempt.
+    let can_fail_early = ctx
+        .db
+        .get_download_files(id)
+        .await
+        .ok()
+        .is_some_and(|files| {
+            files.len() == 1
+                && std::path::Path::new(&files[0].filename)
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| {
+                        matches!(
+                            ext.to_ascii_lowercase().as_str(),
+                            "mkv" | "mp4" | "avi" | "mov" | "m4v" | "ts"
+                        )
+                    })
+        });
     let fast_fail_task = spawn_fast_fail_watcher(
         &counters.downloaded_articles,
         &counters.failed_articles,
-        ctx.config.download.fast_fail_threshold,
+        if can_fail_early {
+            ctx.config.download.fast_fail_threshold
+        } else {
+            2.0
+        },
         ctx.config.download.fast_fail_sample_size,
-        ctx.cancel_token.clone(),
+        transfer_ctx.cancel_token.clone(),
     );
 
-    // Calculate concurrency and split articles into batches
-    let (concurrency, pipeline_depth, article_batches) =
-        prepare_batches(&ctx.config, pending_articles, None);
-
-    // Download all batches in parallel
-    let results = download_all_batches(DownloadAllBatchesParams {
-        id,
-        article_batches,
-        ctx,
-        batch_tx: &batch_tx,
-        downloaded_bytes: &counters.downloaded_bytes,
-        downloaded_articles: &counters.downloaded_articles,
-        failed_articles: &counters.failed_articles,
-        download_temp_dir,
-        output_files,
-        concurrency,
-        pipeline_depth,
-        file_completion_tracker,
-    })
-    .await;
-
-    // Clean up background tasks
+    let mut pending = pending_articles;
+    let mut aggregate = DownloadResults::default();
+    // Retry uncommitted/unreturned work in this task, keeping its concurrency
+    // permit and cancellation identity. Never silently convert it into a pause.
+    for _ in 0..3 {
+        let (progress_task, batch_tx, batch_task) = spawn_background_tasks(
+            id,
+            total_articles,
+            total_size_bytes,
+            download_start,
+            &counters,
+            &transfer_ctx,
+        );
+        let (concurrency, pipeline_depth, article_batches) =
+            prepare_batches(&ctx.config, pending, None);
+        let results = download_all_batches(DownloadAllBatchesParams {
+            id,
+            article_batches,
+            ctx: &transfer_ctx,
+            batch_tx: &batch_tx,
+            downloaded_bytes: &counters.downloaded_bytes,
+            downloaded_articles: &counters.downloaded_articles,
+            failed_articles: &counters.failed_articles,
+            download_temp_dir,
+            output_files,
+            concurrency,
+            pipeline_depth,
+            file_completion_tracker,
+        })
+        .await;
+        cleanup_background_tasks(id, progress_task, batch_tx, batch_task).await;
+        let pass = super::batch_processor::aggregate_results(results);
+        aggregate.success_count += pass.success_count;
+        aggregate.failed_count += pass.failed_count;
+        aggregate.operational_failure |= pass.operational_failure;
+        if aggregate.first_error.is_none() {
+            aggregate.first_error = pass.first_error;
+        }
+        if transfer_ctx.cancel_token.is_cancelled() || aggregate.operational_failure {
+            break;
+        }
+        match ctx.db.get_pending_articles(id).await {
+            Ok(articles) if articles.is_empty() => break,
+            Ok(articles) => pending = articles,
+            Err(_) => {
+                aggregate.operational_failure = true;
+                break;
+            }
+        }
+    }
     fast_fail_task.abort();
-    cleanup_background_tasks(id, progress_task, batch_tx, batch_task).await;
-
-    // Aggregate and return results
-    let mut agg = super::batch_processor::aggregate_results(results);
-    agg.total_articles = total_articles;
-    agg.individually_failed = counters.failed_articles.load(Ordering::Relaxed);
-    agg
+    aggregate.content_aborted =
+        transfer_ctx.cancel_token.is_cancelled() && !ctx.cancel_token.is_cancelled();
+    aggregate.total_articles = total_articles;
+    aggregate.individually_failed = counters.failed_articles.load(Ordering::Relaxed);
+    aggregate
 }
 
 /// Atomic counters shared across the download pipeline.

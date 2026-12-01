@@ -118,3 +118,22 @@ Remaining failures are permission-sensitive deletion tests running as root,
 local-address discovery in the isolated container, a seedbox deletion test and
 two existing torrent VPN-confirmation tests on a runner without rqbit. No clean
 full-suite pass or paid-provider validation is claimed.
+
+## Pause/failure correction — 2026-12-01
+
+Live checks found missing-article aborts reported as user pauses and remaining
+uncommitted articles silently paused. Content aborts now have a separate transfer
+cancellation token. Temporary transport failures get three attempts; remaining
+active article checkpoints get up to three passes. Operational failures hold with
+a visible reason and never blacklist a release. Plain single-file media may abort
+early without recovery data; parity/archive jobs exhaust transfer and repair.
+Failure status and reason publish together. Existing paused records stay untouched
+and require explicit resume, as selected by the operator. Sandbox retains one
+`Merge feat/builtin-usenet into sandbox` squash summary for the entire feature.
+
+Validation: 23 native contract/config tests passed, including real PAR2/7z and
+SQLite checkpoint fault injection; two focused upstream failure-classification
+tests passed. Rust formatting and strict Clippy passed. Application precommit
+completed formatting, Credo, gettext and ratchet checks, then reported 17,892
+passes and the same nine unrelated failures listed in the prior runner baseline
+(47 skipped, 451 excluded). No live deployment or automatic resume was performed.

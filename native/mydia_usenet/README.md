@@ -50,8 +50,16 @@ and must not overlap. The manager restarts the child after crashes/config change
 
 Each job owns `incomplete/download_<id>` beneath staging. NZB hashes make repeated
 submission idempotent. Transfer checkpoints and explicit pauses survive restart.
-Downloading jobs pause on operational provider errors or low disk and can be
-resumed after correction. Repair/extraction remains `checking` in the common
+Temporary provider failures get up to three attempts before a resumable operational
+hold. Hold reasons appear on the Downloads page; resume clears the old reason.
+Missing/corrupt content is failed only after available recovery data is considered.
+Early aborts are limited to single plain media files without recovery files;
+archive/parity jobs finish fetching before verification and repair decide success.
+Content aborts never reuse the user-pause signal. Uncommitted article checkpoints
+are retried for up to three passes; persistent storage problems produce a reasoned
+hold rather than blacklisting the release. Failure status and its reason are
+published atomically. Existing paused jobs remain paused until explicitly resumed.
+Low-space jobs can be resumed after freeing space. Repair/extraction remains `checking` in the common
 model, with Verifying, Repairing and Extracting labels. Only verified, extracted
 output becomes completed and visible to the existing importer.
 
@@ -74,13 +82,14 @@ cargo clippy --locked --manifest-path native/mydia_usenet/Cargo.toml --all-targe
 ./dev mix precommit
 ```
 
-The real PAR2/7z tests require both tools and must run with `--include-ignored`.
+The real PAR2/7z tests require both tools; checkpoint fault-injection tests require `sqlite3`. All must run with `--include-ignored`.
 The initial runner is Alpine x86_64/musl, Rust 1.96.0, Elixir 1.20.4/OTP 29.
 Static musl OpenSSL linking also requires `openssl-libs-static` and headers.
 
-Seventeen Rust tests cover configuration, local TLS/yEnc transfer, missing-article
+Rust contract tests cover configuration, local TLS/yEnc transfer, missing-article
 fallback, cancellation during a stalled handshake, resumed byte equality, persistence, real PAR2 repair, password-protected
-7z extraction, terminal missing-article failure and ZIP transfer/extraction with
+7z extraction, terminal missing-article failure, fast-fail classification, operational retries,
+lost-checkpoint recovery and bounded storage holds, and ZIP transfer/extraction with
 DirectUnpack both enabled and disabled. The test-only injected pool trusts the
 fixture certificate; production configuration cannot opt into that behavior.
 Application tests cover adapter normalization, layered secrets, replacement/cleanup,
@@ -89,7 +98,7 @@ browser run covers multi-provider editing, disabled saves and password redaction
 
 ## POC limits
 
-No paid provider account has been used. ARM64, native Nix builds and a full release
+Read-only live diagnostics have checked representative provider article availability and CRCs; automated tests use isolated TLS fixtures. ARM64, native Nix builds and a full release
 image deployment still need their normal CI/platform checks. RAR is handled by
 the pinned archive implementation but lacks a generated RAR fixture here.
 

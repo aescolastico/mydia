@@ -4,6 +4,16 @@ defmodule MydiaWeb.DownloadsLive.ListViewTest do
   alias Mydia.Downloads.Structs.EnrichedDownload
   alias MydiaWeb.DownloadsLive.{Filters, ListView, Summary}
 
+  test "paused jobs expose the client hold reason without treating manual pauses as failures" do
+    assert ListView.pause_reason(
+             download(%{status: "paused", client_error_detail: "Check storage and resume"})
+           ) ==
+             "Check storage and resume"
+
+    assert is_nil(ListView.pause_reason(download(%{status: "paused"})))
+    assert is_nil(ListView.pause_reason(download(%{client_error_detail: "Old hold reason"})))
+  end
+
   defp download(attrs) do
     struct!(
       EnrichedDownload,

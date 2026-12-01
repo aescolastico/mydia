@@ -62,4 +62,18 @@ defmodule Mydia.Downloads.Usenet.ClientTest do
     assert Usenet.supported_protocols() == [:nzb]
     assert Mydia.Downloads.ClientRemoval.non_seeding_type?(:usenet)
   end
+
+  test "content failures are terminal while operational holds remain resumable" do
+    for {state, expected} <- [{"failed", :error}, {"paused", :paused}] do
+      reason = "fixture diagnostic"
+
+      assert %DownloadStatus{state: ^expected, failure_detail: ^reason, files: nil} =
+               Usenet.decode(%{
+                 "id" => "1",
+                 "name" => "Fixture",
+                 "state" => state,
+                 "error" => reason
+               })
+    end
+  end
 end

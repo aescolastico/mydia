@@ -200,6 +200,25 @@ impl Database {
         Ok(())
     }
 
+    /// Publish a pause/failure and its reason together so monitoring cannot
+    /// observe a terminal status before its diagnostic has been persisted.
+    pub async fn update_status_with_error(
+        &self,
+        id: DownloadId,
+        status: i32,
+        error: Option<&str>,
+    ) -> Result<()> {
+        sqlx::query(
+            "UPDATE downloads SET status = ?, error_message = ?, speed_bps = 0 WHERE id = ?",
+        )
+        .bind(status)
+        .bind(error)
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     /// Set download error message
     pub async fn set_error(&self, id: DownloadId, error: &str) -> Result<()> {
         sqlx::query("UPDATE downloads SET error_message = ? WHERE id = ?")

@@ -21,7 +21,14 @@ Local changes to `usenet-dl`:
 - Locate yEnc after article headers, validate size/CRC/part bounds and reject
   undecodable content instead of treating raw bytes as a successful segment.
 - Try repair when parity is available; fail missing articles without parity.
-- Pause operational connection failures rather than blacklisting healthy releases.
+- Classify provider/storage failures separately from missing/corrupt articles;
+  retry temporary transport errors and preserve operational holds.
+- Keep content-abort cancellation separate from explicit user/shutdown pauses;
+  only early-abort plain media jobs with no recovery files. Archive/parity jobs
+  reach verification/repair instead of being condemned from a small sample.
+- Retry pending article checkpoints, bound persistent storage failures, and
+  publish terminal status and diagnostic atomically. Explicit resumes clear
+  previous hold reasons; old paused jobs are never automatically resumed.
 - Track processing as active work; publish completion and its actual output path
   only after successful verification/extraction.
 - Preserve explicit pause, requeue interrupted shutdown work, reset failed

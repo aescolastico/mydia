@@ -343,3 +343,206 @@ async fn pause_and_cancel_interrupt_a_stalled_provider_handshake() {
     server.abort();
     engine.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn fast_fail_is_terminal_not_a_user_pause() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Server::with_faults(true, false, None, 15, 0).await;
+    let mut cfg = config(dir.path());
+    cfg.servers = vec![provider.config.clone()];
+    let engine = support::engine(cfg).await;
+    let id = engine
+        .add_nzb_content(&nzb(200), "missing", DownloadOptions::default())
+        .await
+        .unwrap();
+    let processor = engine.start_queue_processor();
+    let row = terminal(&engine, id).await;
+    assert_eq!(row.status, Status::Failed.to_i32());
+    assert!(row.error_message.unwrap().contains("no recovery data"));
+    assert!(
+        provider.requests.load(Ordering::SeqCst) < 200,
+        "must stop hopeless plain-file jobs early"
+    );
+    assert!(engine.db.has_active_pending_articles(id).await.unwrap());
+    processor.abort();
+    engine.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn recovery_files_are_not_aborted_from_a_small_sample() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Server::with_faults(true, false, None, 15, 0).await;
+    let mut cfg = config(dir.path());
+    cfg.servers = vec![provider.config.clone()];
+    let engine = support::engine(cfg).await;
+    let input = String::from_utf8(nzb(20))
+        .unwrap()
+        .replace("clip.mkv", "release.par2");
+    let id = engine
+        .add_nzb_content(
+            input.as_bytes(),
+            "missing parity",
+            DownloadOptions::default(),
+        )
+        .await
+        .unwrap();
+    let processor = engine.start_queue_processor();
+    let row = terminal(&engine, id).await;
+    assert_eq!(row.status, Status::Failed.to_i32());
+    assert_eq!(
+        engine
+            .db
+            .count_articles_by_status(id, usenet_dl::db::article_status::FAILED)
+            .await
+            .unwrap(),
+        20
+    );
+    assert!(!engine.db.has_any_pending_articles(id).await.unwrap());
+    processor.abort();
+    engine.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn transient_provider_failure_is_retried_and_completes() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Server::with_faults(false, false, None, 0, 1).await;
+    let mut cfg = config(dir.path());
+    cfg.servers = vec![provider.config.clone()];
+    let engine = support::engine(cfg).await;
+    let id = engine
+        .add_nzb_content(&nzb(1), "transient", DownloadOptions::default())
+        .await
+        .unwrap();
+    let processor = engine.start_queue_processor();
+    let row = terminal(&engine, id).await;
+    assert_eq!(row.status, Status::Complete.to_i32(), "{row:?}");
+    assert_eq!(provider.requests.load(Ordering::SeqCst), 2);
+    processor.abort();
+    engine.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn provider_outage_is_a_resumable_hold_not_missing_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let primary = Server::with_faults(false, false, None, 0, 100).await;
+    let fallback = Server::start(true, false).await;
+    let mut cfg = config(dir.path());
+    cfg.servers = vec![primary.config.clone(), fallback.config.clone()];
+    let engine = support::engine(cfg).await;
+    let id = engine
+        .add_nzb_content(&nzb(1), "outage", DownloadOptions::default())
+        .await
+        .unwrap();
+    let processor = engine.start_queue_processor();
+    let row = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let row = engine.db.get_download(id).await.unwrap().unwrap();
+            if row.status == Status::Paused.to_i32() && row.error_message.is_some() {
+                break row;
+            }
+            assert_ne!(
+                row.status,
+                Status::Failed.to_i32(),
+                "an unavailable primary cannot prove the article is missing"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(row.error_message.unwrap().contains("provider or storage"));
+    assert_eq!(primary.requests.load(Ordering::SeqCst), 3);
+    assert_eq!(
+        engine
+            .db
+            .count_articles_by_status(id, usenet_dl::db::article_status::FAILED)
+            .await
+            .unwrap(),
+        0
+    );
+    processor.abort();
+    engine.resume(id).await.unwrap();
+    assert!(
+        engine
+            .db
+            .get_download(id)
+            .await
+            .unwrap()
+            .unwrap()
+            .error_message
+            .is_none()
+    );
+    engine.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires sqlite3 for a deterministic lost-checkpoint fixture"]
+async fn uncommitted_article_is_retried_instead_of_silently_paused() {
+    checkpoint_fixture(1, Status::Complete, 2).await;
+}
+
+#[tokio::test]
+#[ignore = "requires sqlite3 for a deterministic lost-checkpoint fixture"]
+async fn persistent_checkpoint_failure_stops_with_a_resumable_reason() {
+    checkpoint_fixture(100, Status::Paused, 3).await;
+}
+
+async fn checkpoint_fixture(drops: u32, expected: Status, requests: usize) {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Server::start(false, false).await;
+    let mut cfg = config(dir.path());
+    cfg.servers = vec![provider.config.clone()];
+    let db_path = cfg.persistence.database_path.clone();
+    let engine = support::engine(cfg).await;
+    let id = engine
+        .add_nzb_content(&nzb(1), "checkpoint", DownloadOptions::default())
+        .await
+        .unwrap();
+    let sql = format!(
+        "CREATE TABLE fixture_checkpoint (remaining INTEGER); INSERT INTO fixture_checkpoint VALUES ({drops}); CREATE TRIGGER drop_checkpoint BEFORE UPDATE OF status ON download_articles WHEN NEW.status=1 AND (SELECT remaining FROM fixture_checkpoint)>0 BEGIN UPDATE fixture_checkpoint SET remaining=remaining-1; SELECT RAISE(IGNORE); END;"
+    );
+    let setup = std::process::Command::new("sqlite3")
+        .arg(db_path)
+        .arg(sql)
+        .output()
+        .unwrap();
+    assert!(
+        setup.status.success(),
+        "{}",
+        String::from_utf8_lossy(&setup.stderr)
+    );
+    let processor = engine.start_queue_processor();
+    let row = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let row = engine.db.get_download(id).await.unwrap().unwrap();
+            if row.status == expected.to_i32()
+                && (expected != Status::Paused || row.error_message.is_some())
+            {
+                break row;
+            }
+            assert_ne!(
+                row.status,
+                Status::Failed.to_i32(),
+                "persistence failure must not blacklist a release"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(provider.requests.load(Ordering::SeqCst), requests);
+    if expected == Status::Complete {
+        assert_eq!(
+            std::fs::read(std::path::Path::new(&row.destination).join("clip.mkv")).unwrap(),
+            b"abcdefgh"
+        );
+    } else {
+        assert!(
+            row.error_message
+                .unwrap()
+                .contains("pending articles after retries")
+        );
+    }
+    processor.abort();
+    engine.shutdown().await.unwrap();
+}

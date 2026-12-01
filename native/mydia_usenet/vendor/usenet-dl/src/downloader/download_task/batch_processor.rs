@@ -45,16 +45,19 @@ fn write_all_at(_file: &std::fs::File, _buf: &[u8], _offset: u64) -> std::io::Re
 
 use crate::types::DownloadId;
 
-use super::context::{ArticleProvider, BatchResultVec, OutputFiles, is_missing_article_error};
+use super::context::{
+    ArticleFailure, ArticleProvider, BatchResultVec, OutputFiles, is_missing_article_error,
+};
 
 /// Result of decoding a single article: Ok(article_id, file_index, segment_number, decoded_bytes) or Err(article_id, error_message).
-type DecodeResult = Result<(i64, i32, i32, u64), (i64, String)>;
+type DecodeResult = Result<(i64, i32, i32, u64), (i64, ArticleFailure)>;
 
 /// Aggregate batch results into success/failure counts and first error.
 pub(super) fn aggregate_results(results: BatchResultVec) -> super::orchestration::DownloadResults {
     let mut success_count = 0;
     let mut failed_count = 0;
     let mut first_error: Option<String> = None;
+    let mut operational_failure = false;
 
     for result in results {
         match result {
@@ -63,8 +66,11 @@ pub(super) fn aggregate_results(results: BatchResultVec) -> super::orchestration
             }
             Err((error_msg, batch_size)) => {
                 failed_count += batch_size;
+                if matches!(error_msg, ArticleFailure::Operational(_)) {
+                    operational_failure = true;
+                }
                 if first_error.is_none() {
-                    first_error = Some(error_msg);
+                    first_error = Some(error_msg.to_string());
                 }
             }
         }
@@ -73,6 +79,8 @@ pub(super) fn aggregate_results(results: BatchResultVec) -> super::orchestration
     super::orchestration::DownloadResults {
         success_count,
         failed_count,
+        operational_failure,
+        content_aborted: false,
         first_error,
         total_articles: 0,      // Set by caller after aggregation
         individually_failed: 0, // Set by caller from atomic counter
@@ -115,7 +123,7 @@ pub(super) struct FetchArticleBatchParams {
 /// articles in the batch are still downloaded and only truly missing ones are marked failed.
 pub(super) async fn fetch_article_batch(
     params: FetchArticleBatchParams,
-) -> std::result::Result<Vec<(i32, u64)>, (String, usize)> {
+) -> std::result::Result<Vec<(i32, u64)>, (ArticleFailure, usize)> {
     let FetchArticleBatchParams {
         id,
         article_batch,
@@ -135,7 +143,7 @@ pub(super) async fn fetch_article_batch(
 
     // Check if download was cancelled
     if cancel_token.is_cancelled() {
-        return Err(("Download cancelled".to_string(), batch_size));
+        return Err((ArticleFailure::Cancelled, batch_size));
     }
 
     // Prepare message IDs for pipelined fetch
@@ -156,13 +164,13 @@ pub(super) async fn fetch_article_batch(
     let total_batch_size: u64 = article_batch.iter().map(|a| a.size_bytes as u64).sum();
     tokio::select! {
         _ = speed_limiter.acquire(total_batch_size) => {},
-        _ = cancel_token.cancelled() => return Err(("Download cancelled".into(), batch_size)),
+        _ = cancel_token.cancelled() => return Err((ArticleFailure::Cancelled, batch_size)),
     }
 
     // Fetch articles via the article provider
     let fetched = tokio::select! {
-        result = article_provider.fetch_articles(&message_id_refs, pipeline_depth) => result,
-        _ = cancel_token.cancelled() => return Err(("Download cancelled".into(), batch_size)),
+        result = fetch_with_retry(&*article_provider, &message_id_refs, pipeline_depth) => result,
+        _ = cancel_token.cancelled() => return Err((ArticleFailure::Cancelled, batch_size)),
     };
     let responses = match fetched {
         Ok(r) => r,
@@ -194,17 +202,21 @@ pub(super) async fn fetch_article_batch(
 
             // Non-article errors (connection, timeout) fail the whole batch
             tracing::error!(download_id = id.0, batch_size = batch_size, error = %e, "Batch fetch failed");
-            for article in &article_batch {
-                if let Err(e) = batch_tx
-                    .send((article.id, crate::db::article_status::FAILED))
-                    .await
-                {
-                    tracing::warn!(download_id = id.0, article_id = article.id, error = %e, "Failed to send status update to batch channel");
-                }
-            }
-            return Err((format!("Batch fetch failed: {}", e), batch_size));
+            return Err((
+                ArticleFailure::Operational(
+                    "Provider connection failed; check settings and resume".into(),
+                ),
+                batch_size,
+            ));
         }
     };
+
+    if responses.len() != article_batch.len() {
+        return Err((
+            ArticleFailure::Operational("Incomplete provider response; resume to retry".into()),
+            batch_size,
+        ));
+    }
 
     // Offload yEnc decode + disk I/O to a blocking thread so tokio worker threads
     // remain free to drive concurrent NNTP fetches on other batches.
@@ -230,10 +242,16 @@ pub(super) async fn fetch_article_batch(
         results
     })
     .await
-    .map_err(|e| (format!("Decode task panicked: {}", e), batch_size))?;
+    .map_err(|_| {
+        (
+            ArticleFailure::Operational("Client decode worker failed; resume to retry".into()),
+            batch_size,
+        )
+    })?;
 
     // Process results back on the async runtime (channel sends, atomic counter updates)
     let mut batch_results = Vec::with_capacity(batch_size);
+    let mut operational_error = None;
     for result in decode_results {
         match result {
             Ok((article_id, file_index, segment_number, decoded_size)) => {
@@ -252,14 +270,21 @@ pub(super) async fn fetch_article_batch(
             }
             Err((article_id, e)) => {
                 tracing::error!(download_id = id.0, article_id = article_id, error = %e, "Failed to decode/write article");
-                let _ = batch_tx
-                    .send((article_id, crate::db::article_status::FAILED))
-                    .await;
-                failed_articles.fetch_add(1, Ordering::Relaxed);
+                if matches!(e, ArticleFailure::Operational(_)) {
+                    operational_error = Some(e);
+                } else {
+                    let _ = batch_tx
+                        .send((article_id, crate::db::article_status::FAILED))
+                        .await;
+                    failed_articles.fetch_add(1, Ordering::Relaxed);
+                }
             }
         }
     }
 
+    if let Some(error) = operational_error {
+        return Err((error, batch_size));
+    }
     Ok(batch_results)
 }
 
@@ -275,7 +300,7 @@ pub(super) fn decode_and_write(
     data: &[u8],
     output_files: &OutputFiles,
     download_temp_dir: &std::path::Path,
-) -> std::result::Result<u64, String> {
+) -> std::result::Result<u64, ArticleFailure> {
     // ARTICLE responses include NNTP headers. Decode only from a yEnc line.
     let start = if data.starts_with(b"=ybegin ") {
         0
@@ -318,25 +343,35 @@ pub(super) fn decode_and_write(
                 if decoded.header.size > 0
                     && !allocated.swap(true, std::sync::atomic::Ordering::Relaxed)
                 {
-                    file_handle
-                        .set_len(decoded.header.size)
-                        .map_err(|e| format!("Failed to pre-allocate file: {}", e))?;
+                    file_handle.set_len(decoded.header.size).map_err(|_| {
+                        ArticleFailure::Operational(
+                            "Unable to allocate download file; check storage and resume".into(),
+                        )
+                    })?;
                 }
 
                 // Write decoded data at correct offset (lock-free via pwrite/seek_write)
-                write_all_at(file_handle, &decoded.data, offset)
-                    .map_err(|e| format!("Failed to write at offset {}: {}", offset, e))?;
+                write_all_at(file_handle, &decoded.data, offset).map_err(|_| {
+                    ArticleFailure::Operational(
+                        "Unable to write download file; check storage and resume".into(),
+                    )
+                })?;
             } else {
                 // Fallback: no output file mapping -- write raw decoded data as article file
                 let article_file =
                     download_temp_dir.join(format!("article_{}.dat", article.segment_number));
-                std::fs::write(&article_file, &decoded.data)
-                    .map_err(|e| format!("Failed to write article file: {}", e))?;
+                std::fs::write(&article_file, &decoded.data).map_err(|_| {
+                    ArticleFailure::Operational(
+                        "Unable to write download file; check storage and resume".into(),
+                    )
+                })?;
             }
 
             Ok(decoded_size)
         }
-        Err(error) => Err(format!("Invalid yEnc data: {error}")),
+        Err(error) => Err(ArticleFailure::Content(format!(
+            "Invalid yEnc data: {error}"
+        ))),
     }
 }
 
@@ -363,7 +398,7 @@ pub(super) struct RetryArticlesParams {
 /// Returns Ok with successful results if any articles succeeded, Err if ALL failed.
 pub(super) async fn retry_articles_individually(
     params: RetryArticlesParams,
-) -> std::result::Result<Vec<(i32, u64)>, (String, usize)> {
+) -> std::result::Result<Vec<(i32, u64)>, (ArticleFailure, usize)> {
     let RetryArticlesParams {
         id,
         article_batch,
@@ -379,7 +414,7 @@ pub(super) async fn retry_articles_individually(
     } = params;
     let batch_size = article_batch.len();
     let mut successful_results = Vec::new();
-    let mut first_error: Option<String> = None;
+    let mut first_error: Option<ArticleFailure> = None;
 
     for article in &article_batch {
         if cancel_token.is_cancelled() {
@@ -394,7 +429,7 @@ pub(super) async fn retry_articles_individually(
 
         let ids = [&*msg_id];
         let fetched = tokio::select! {
-            result = article_provider.fetch_articles(&ids, 1) => result,
+            result = fetch_with_retry(&*article_provider, &ids, 1) => result,
             _ = cancel_token.cancelled() => break,
         };
         match fetched {
@@ -408,7 +443,12 @@ pub(super) async fn retry_articles_individually(
                     decode_and_write(&article_clone, &response_data, &of, &td)
                 })
                 .await
-                .unwrap_or_else(|e| Err(format!("Decode task panicked: {}", e)));
+                .unwrap_or_else(|e| {
+                    Err(ArticleFailure::Operational(format!(
+                        "Decode worker failed: {}",
+                        e
+                    )))
+                });
 
                 match decode_result {
                     Ok(decoded_size) => {
@@ -427,9 +467,12 @@ pub(super) async fn retry_articles_individually(
                             error = %e,
                             "Failed to decode/write article during individual retry"
                         );
+                        if matches!(e, ArticleFailure::Operational(_)) {
+                            return Err((e, batch_size));
+                        }
                         failed_articles.fetch_add(1, Ordering::Relaxed);
                         if first_error.is_none() {
-                            first_error = Some(format!("Failed to decode/write article: {}", e));
+                            first_error = Some(e);
                         }
                         let _ = batch_tx
                             .send((article.id, crate::db::article_status::FAILED))
@@ -448,13 +491,23 @@ pub(super) async fn retry_articles_individually(
                 );
                 failed_articles.fetch_add(1, Ordering::Relaxed);
                 if first_error.is_none() {
-                    first_error = Some(format!("No such article: {}", article.message_id));
+                    first_error = Some(ArticleFailure::Content(
+                        "Article unavailable on configured providers".into(),
+                    ));
                 }
                 let _ = batch_tx
                     .send((article.id, crate::db::article_status::FAILED))
                     .await;
             }
             Err(e) => {
+                if !is_missing_article_error(&e) {
+                    return Err((
+                        ArticleFailure::Operational(
+                            "Provider connection failed; check settings and resume".into(),
+                        ),
+                        batch_size,
+                    ));
+                }
                 tracing::debug!(
                     download_id = id.0,
                     article_id = article.id,
@@ -464,7 +517,9 @@ pub(super) async fn retry_articles_individually(
                 );
                 failed_articles.fetch_add(1, Ordering::Relaxed);
                 if first_error.is_none() {
-                    first_error = Some(format!("No such article: {}", article.message_id));
+                    first_error = Some(ArticleFailure::Content(
+                        "Article unavailable on configured providers".into(),
+                    ));
                 }
                 let _ = batch_tx
                     .send((article.id, crate::db::article_status::FAILED))
@@ -475,7 +530,8 @@ pub(super) async fn retry_articles_individually(
 
     if successful_results.is_empty() {
         Err((
-            first_error.unwrap_or_else(|| "All articles in batch failed".to_string()),
+            first_error
+                .unwrap_or_else(|| ArticleFailure::Content("All articles in batch failed".into())),
             batch_size,
         ))
     } else {
@@ -483,4 +539,39 @@ pub(super) async fn retry_articles_individually(
         // via the failed_articles atomic and batch_tx
         Ok(successful_results)
     }
+}
+
+/// Retry temporary transport failures before placing a job on an operational hold.
+/// Every attempt tries all configured providers; authoritative missing responses
+/// and authentication failures do not benefit from repeating the same request.
+async fn fetch_with_retry(
+    provider: &dyn ArticleProvider,
+    ids: &[&str],
+    pipeline_depth: usize,
+) -> nntp_rs::Result<Vec<nntp_rs::NntpBinaryResponse>> {
+    for attempt in 0..3 {
+        match provider.fetch_articles(ids, pipeline_depth).await {
+            Ok(responses) if responses.len() == ids.len() => return Ok(responses),
+            Ok(_) if attempt == 2 => {
+                return Err(nntp_rs::NntpError::Other(
+                    "Incomplete provider response".into(),
+                ));
+            }
+            Err(error)
+                if is_missing_article_error(&error)
+                    || matches!(
+                        error,
+                        nntp_rs::NntpError::AuthFailed(_) | nntp_rs::NntpError::Tls(_)
+                    )
+                    || attempt == 2 =>
+            {
+                return Err(error);
+            }
+            _ => {}
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100 * (1 << attempt))).await;
+    }
+    Err(nntp_rs::NntpError::Other(
+        "Provider retry limit reached".into(),
+    ))
 }

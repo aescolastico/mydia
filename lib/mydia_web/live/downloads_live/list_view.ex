@@ -17,6 +17,11 @@ defmodule MydiaWeb.DownloadsLive.ListView do
 
   @statuses ~w(downloading stalled paused queued importing)
 
+  def pause_reason(%{status: "paused", client_error_detail: reason})
+      when is_binary(reason) and reason != "", do: reason
+
+  def pause_reason(_download), do: nil
+
   @spec status_options() :: [{String.t(), String.t()}]
   def status_options, do: Enum.map(@statuses, &{&1, status_label(&1)})
 

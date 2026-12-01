@@ -8,7 +8,9 @@ use crate::config::{Config, ServerConfig};
 
 use super::batch_processor::{FetchArticleBatchParams, RetryArticlesParams};
 use super::batching::{fetch_download_record, prepare_batches, spawn_fast_fail_watcher};
-use super::context::{ArticleProvider, BatchResultVec, DownloadTaskContext, OutputFiles};
+use super::context::{
+    ArticleFailure, ArticleProvider, BatchResultVec, DownloadTaskContext, OutputFiles,
+};
 use super::finalization::finalize_download;
 use super::orchestration::{DownloadResults, run_download_task};
 
@@ -227,8 +229,8 @@ fn aggregate_results_all_success() {
 #[test]
 fn aggregate_results_all_failure() {
     let results: BatchResultVec = vec![
-        Err(("timeout".to_string(), 5)),
-        Err(("connection reset".to_string(), 3)),
+        Err(("timeout".to_string().into(), 5)),
+        Err(("connection reset".to_string().into(), 3)),
     ];
 
     let agg = super::batch_processor::aggregate_results(results);
@@ -246,9 +248,9 @@ fn aggregate_results_all_failure() {
 fn aggregate_results_mixed_preserves_first_error() {
     let results: BatchResultVec = vec![
         Ok(vec![(1, 100)]),
-        Err(("first failure".to_string(), 2)),
+        Err(("first failure".to_string().into(), 2)),
         Ok(vec![(2, 200), (3, 300)]),
-        Err(("second failure".to_string(), 1)),
+        Err(("second failure".to_string().into(), 1)),
     ];
 
     let agg = super::batch_processor::aggregate_results(results);
@@ -306,7 +308,7 @@ fn aggregate_results_success_batch_with_empty_vec() {
 
 #[test]
 fn aggregate_results_failure_with_zero_batch_size() {
-    let results: BatchResultVec = vec![Err(("weird error".to_string(), 0))];
+    let results: BatchResultVec = vec![Err(("weird error".to_string().into(), 0))];
 
     let agg = super::batch_processor::aggregate_results(results);
 
@@ -689,6 +691,8 @@ async fn finalize_all_success_marks_complete() {
     finalize_download(
         ctx,
         DownloadResults {
+            operational_failure: false,
+            content_aborted: false,
             success_count: 10,
             failed_count: 0,
             first_error: None,
@@ -730,6 +734,8 @@ async fn finalize_above_threshold_marks_failed() {
     finalize_download(
         ctx,
         DownloadResults {
+            operational_failure: false,
+            content_aborted: false,
             success_count: 4,
             failed_count: 6,
             first_error: Some("batch fetch failed".to_string()),
@@ -775,6 +781,8 @@ async fn finalize_at_exact_boundary_marks_complete() {
     finalize_download(
         ctx,
         DownloadResults {
+            operational_failure: false,
+            content_aborted: false,
             success_count: 50,
             failed_count: 50,
             first_error: Some("some error".to_string()),
@@ -814,6 +822,8 @@ async fn finalize_zero_success_always_fails() {
     finalize_download(
         ctx,
         DownloadResults {
+            operational_failure: false,
+            content_aborted: false,
             success_count: 0,
             failed_count: 5,
             first_error: Some("total failure".to_string()),
@@ -883,7 +893,7 @@ async fn fetch_article_batch_cancelled() {
 
     assert!(result.is_err(), "should return Err when cancelled");
     let (msg, count) = result.unwrap_err();
-    assert_eq!(msg, "Download cancelled");
+    assert_eq!(msg.to_string(), "Download cancelled");
     assert_eq!(count, 1);
 
     // No status updates sent
@@ -999,19 +1009,11 @@ async fn fetch_article_batch_provider_error() {
 
     assert!(result.is_err(), "should return Err on provider failure");
     let (msg, count) = result.unwrap_err();
-    assert!(
-        msg.contains("connection refused"),
-        "error should contain provider message"
-    );
+    assert!(matches!(msg, ArticleFailure::Operational(_)));
     assert_eq!(count, 2, "batch_size should be 2");
 
-    // FAILED status sent for all articles
-    let (id1, status1) = batch_rx.try_recv().unwrap();
-    assert_eq!(id1, 20);
-    assert_eq!(status1, crate::db::article_status::FAILED);
-    let (id2, status2) = batch_rx.try_recv().unwrap();
-    assert_eq!(id2, 21);
-    assert_eq!(status2, crate::db::article_status::FAILED);
+    // An outage leaves articles pending for resume; it cannot condemn content.
+    assert!(batch_rx.try_recv().is_err());
 }
 
 // ===================================================================
@@ -1211,7 +1213,7 @@ async fn retry_articles_individually_all_missing() {
     assert!(result.is_err(), "should return Err when all articles fail");
     let (msg, count) = result.unwrap_err();
     assert!(
-        msg.contains("No such article"),
+        msg.to_string().contains("Article unavailable"),
         "error should mention missing article, got: {msg}"
     );
     assert_eq!(count, 3, "batch_size should be 3");
@@ -1308,6 +1310,8 @@ async fn configurable_failure_ratio_from_config() {
     finalize_download(
         ctx,
         DownloadResults {
+            operational_failure: false,
+            content_aborted: false,
             success_count: 85,
             failed_count: 15,
             first_error: Some("missing article".to_string()),
@@ -1352,6 +1356,8 @@ async fn partial_success_emits_complete_with_stats() {
     finalize_download(
         ctx,
         DownloadResults {
+            operational_failure: false,
+            content_aborted: false,
             success_count: 90,
             failed_count: 5,
             first_error: Some("missing".to_string()),
@@ -1435,6 +1441,8 @@ async fn finalize_download_keeps_partially_paused_download_paused() {
     finalize_download(
         ctx,
         DownloadResults {
+            operational_failure: false,
+            content_aborted: false,
             success_count: 1,
             failed_count: 0,
             first_error: None,

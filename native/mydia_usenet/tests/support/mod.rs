@@ -58,6 +58,15 @@ impl Server {
         Self::with_payload(missing, multipart, None).await
     }
     pub async fn with_payload(missing: bool, multipart: bool, payload: Option<Vec<u8>>) -> Self {
+        Self::with_faults(missing, multipart, payload, 0, 0).await
+    }
+    pub async fn with_faults(
+        missing: bool,
+        multipart: bool,
+        payload: Option<Vec<u8>>,
+        delay_ms: u64,
+        transient_requests: usize,
+    ) -> Self {
         let payload = payload.map(Arc::new);
         let _ = rustls::crypto::ring::default_provider().install_default();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -84,7 +93,7 @@ impl Server {
                         let payload = payload.clone();
                         connections.spawn(async move {
                             if let Ok(stream) = acceptor.accept(stream).await {
-                                let _ = serve(stream, missing, multipart, count, payload).await;
+                                let _ = serve(stream, missing, multipart, count, payload, delay_ms, transient_requests).await;
                             }
                         });
                     }
@@ -121,6 +130,8 @@ async fn serve(
     multipart: bool,
     requests: Arc<AtomicUsize>,
     payload: Option<Arc<Vec<u8>>>,
+    delay_ms: u64,
+    transient_requests: usize,
 ) -> std::io::Result<()> {
     let (reader, mut writer) = tokio::io::split(stream);
     let mut lines = BufReader::new(reader).lines();
@@ -140,8 +151,13 @@ async fn serve(
             "MODE" => writer.write_all(b"200 reader ready\r\n").await?,
             "DATE" => writer.write_all(b"111 20261129000000\r\n").await?,
             "BODY" | "ARTICLE" => {
-                requests.fetch_add(1, Ordering::SeqCst);
-                if missing {
+                let request = requests.fetch_add(1, Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                if request < transient_requests {
+                    writer
+                        .write_all(b"400 temporary service failure\r\n")
+                        .await?;
+                } else if missing {
                     writer.write_all(b"430 no such article\r\n").await?;
                 } else {
                     let code = if verb == "BODY" { "222" } else { "220" };

@@ -12,7 +12,10 @@ use super::context::{DownloadTaskContext, OutputFiles};
 use super::finalization::finalize_download;
 
 /// Aggregated result counts from downloading article batches.
+#[derive(Default)]
 pub(super) struct DownloadResults {
+    pub(super) operational_failure: bool,
+    pub(super) content_aborted: bool,
     pub(super) success_count: usize,
     pub(super) failed_count: usize,
     pub(super) first_error: Option<String>,

@@ -382,6 +382,11 @@
                   </button>
                 </div>
               <% end %>
+              <%= if reason = ListView.pause_reason(download) do %>
+                <p id={"download-pause-reason-#{download.id}"} class="text-xs text-warning mt-0.5">
+                  {reason}
+                </p>
+              <% end %>
               <%!-- Import problem: surfaced even when the torrent client reports the
                  download as seeding/completed, so a silently-failing import is
                  visible without digging into the Issues tab. --%>

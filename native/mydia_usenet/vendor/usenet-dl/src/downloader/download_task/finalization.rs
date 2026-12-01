@@ -22,38 +22,78 @@ pub(super) async fn finalize_download(
     }
     let DownloadResults {
         success_count,
-        failed_count,
-        first_error,
+        failed_count: _,
+        first_error: _,
         total_articles,
-        individually_failed,
+        individually_failed: _,
+        operational_failure,
+        content_aborted,
     } = results;
 
-    // Provider outages/authentication are operational holds, not bad releases.
-    if first_error.as_ref().is_some_and(|error| {
-        let error = error.to_lowercase();
-        [
-            "connection",
-            "timed out",
-            "timeout",
-            "authentication",
-            "tls",
-            "certificate",
-            "pool",
-        ]
-        .iter()
-        .any(|word| error.contains(word))
-    }) {
-        let _ = ctx.db.update_status(id, Status::Paused.to_i32()).await;
-        let _ = ctx
-            .db
-            .set_error(id, "Provider connection failed; check settings and resume")
+    // Never blacklist content because storage, auth, TLS, or a provider failed.
+    if operational_failure {
+        hold(&ctx, "Download interrupted by a provider or storage error; check connectivity and storage, then resume").await;
+        return;
+    }
+    if content_aborted {
+        ctx.mark_failed("Articles are missing or corrupt and no recovery data is available")
             .await;
         ctx.remove_from_active().await;
         return;
     }
 
-    // Combine batch-level failures with individual article failures
-    let total_failed = failed_count as u64 + individually_failed;
+    match ctx.db.has_active_pending_articles(id).await {
+        Ok(true) => {
+            hold(
+                &ctx,
+                "Client could not finish pending articles after retries; resume to retry",
+            )
+            .await;
+            return;
+        }
+        Err(_) => {
+            hold(
+                &ctx,
+                "Client could not read article state; check storage and resume",
+            )
+            .await;
+            return;
+        }
+        Ok(false) => {}
+    }
+    match ctx.db.has_any_pending_articles(id).await {
+        Ok(true) => {
+            hold(&ctx, "Waiting for explicitly paused files").await;
+            return;
+        }
+        Err(_) => {
+            hold(
+                &ctx,
+                "Client could not read article state; check storage and resume",
+            )
+            .await;
+            return;
+        }
+        Ok(false) => {}
+    }
+
+    // Persisted status is authoritative across retries/resumes and avoids
+    // double-counting failures from both a batch result and its article counter.
+    let total_failed = match ctx
+        .db
+        .count_articles_by_status(id, crate::db::article_status::FAILED)
+        .await
+    {
+        Ok(count) => count as u64,
+        Err(_) => {
+            hold(
+                &ctx,
+                "Client could not read failed article state; check storage and resume",
+            )
+            .await;
+            return;
+        }
+    };
     if total_failed > 0 {
         let root = ctx
             .config
@@ -82,30 +122,6 @@ pub(super) async fn finalize_download(
         }
     }
 
-    match ctx.db.has_any_pending_articles(id).await {
-        Ok(true) => {
-            if let Err(e) = ctx.db.update_status(id, Status::Paused.to_i32()).await {
-                tracing::error!(
-                    download_id = id.0,
-                    error = %e,
-                    "Failed to keep partially paused download paused"
-                );
-            }
-            ctx.remove_from_active().await;
-            return;
-        }
-        Ok(false) => {}
-        Err(e) => {
-            tracing::error!(
-                download_id = id.0,
-                error = %e,
-                "Failed to check for remaining paused work"
-            );
-            ctx.remove_from_active().await;
-            return;
-        }
-    }
-
     // Mark download as complete
     if let Err(e) = ctx.db.update_status(id, Status::Processing.to_i32()).await {
         tracing::error!(download_id = id.0, error = %e, "Failed to mark download complete");
@@ -126,5 +142,13 @@ pub(super) async fn finalize_download(
     if let Err(error) = ctx.downloader.start_post_processing(id).await {
         ctx.mark_failed(&error.to_string()).await;
     }
+    ctx.remove_from_active().await;
+}
+
+async fn hold(ctx: &DownloadTaskContext, reason: &str) {
+    let _ = ctx
+        .db
+        .update_status_with_error(ctx.id, Status::Paused.to_i32(), Some(reason))
+        .await;
     ctx.remove_from_active().await;
 }

@@ -159,7 +159,9 @@ impl UsenetDownloader {
             }
         }
         // Update status back to Queued
-        self.db.update_status(id, Status::Queued.to_i32()).await?;
+        self.db
+            .update_status_with_error(id, Status::Queued.to_i32(), None)
+            .await?;
 
         // Add back to priority queue for processing
         // The queue processor will automatically pick it up
@@ -543,22 +545,17 @@ impl UsenetDownloader {
             "Re-extraction failed"
         );
 
-        // Update status to failed
-        if let Err(db_err) = self.db.update_status(id, Status::Failed.to_i32()).await {
+        if let Err(db_err) = self
+            .db
+            .update_status_with_error(id, Status::Failed.to_i32(), Some(&error_msg))
+            .await
+        {
             tracing::error!(
                 download_id = id.0,
                 error = %db_err,
-                "Failed to update status to failed"
+                "Failed to persist re-extraction failure"
             );
-        }
-
-        // Set error message
-        if let Err(db_err) = self.db.set_error(id, &error_msg).await {
-            tracing::error!(
-                download_id = id.0,
-                error = %db_err,
-                "Failed to set error message"
-            );
+            return;
         }
 
         // Emit Failed event

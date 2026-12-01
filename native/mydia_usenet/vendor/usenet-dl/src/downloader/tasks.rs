@@ -128,9 +128,8 @@ async fn handle_download_failure(
         "Download failed - too many article failures"
     );
 
-    db.update_status(download_id, Status::Failed.to_i32())
+    db.update_status_with_error(download_id, Status::Failed.to_i32(), Some(&error_msg))
         .await?;
-    db.set_error(download_id, &error_msg).await?;
 
     event_tx
         .send(Event::DownloadFailed {

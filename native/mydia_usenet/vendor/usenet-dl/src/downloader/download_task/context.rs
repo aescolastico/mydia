@@ -150,6 +150,7 @@ impl ArticleProvider for NntpArticleProvider {
         }
 
         let mut last_error = None;
+        let mut operational_error = None;
         for (pool_idx, pool) in self.pools.iter().enumerate() {
             match pool.get().await {
                 Ok(mut conn) => {
@@ -158,7 +159,8 @@ impl ArticleProvider for NntpArticleProvider {
                         .await
                     {
                         Ok(articles) => return Ok(articles),
-                        Err(error) => last_error = Some(error),
+                        Err(error) if is_missing_article_error(&error) => last_error = Some(error),
+                        Err(error) => operational_error = Some(error),
                     }
                 }
                 Err(e) => {
@@ -167,12 +169,13 @@ impl ArticleProvider for NntpArticleProvider {
                         error = %e,
                         "Failed to get connection from NNTP pool, trying next server"
                     );
-                    last_error = Some(e);
+                    operational_error = Some(e);
                 }
             }
         }
 
-        Err(last_error
+        Err(operational_error
+            .or(last_error)
             .unwrap_or_else(|| nntp_rs::NntpError::Other("All NNTP servers failed".to_string())))
     }
 }
@@ -180,9 +183,34 @@ impl ArticleProvider for NntpArticleProvider {
 /// Result type for a collection of downloaded article batches.
 /// Each batch either succeeds with a list of (segment_number, size_bytes) pairs,
 /// or fails with an error message and the number of articles in the batch.
-pub(super) type BatchResultVec = Vec<std::result::Result<Vec<(i32, u64)>, (String, usize)>>;
+pub(super) type BatchResultVec = Vec<std::result::Result<Vec<(i32, u64)>, (ArticleFailure, usize)>>;
+
+/// Only content failures can condemn a release. Local I/O and provider outages
+/// must remain resumable, even when another article/provider returned 430.
+#[derive(Debug, thiserror::Error)]
+pub(super) enum ArticleFailure {
+    #[error("{0}")]
+    Content(String),
+    #[error("{0}")]
+    Operational(String),
+    #[error("Download cancelled")]
+    Cancelled,
+}
+
+impl From<String> for ArticleFailure {
+    fn from(message: String) -> Self {
+        Self::Content(message)
+    }
+}
+
+impl From<&str> for ArticleFailure {
+    fn from(message: &str) -> Self {
+        Self::Content(message.to_owned())
+    }
+}
 
 /// Shared context for a single download task, reducing parameter passing between helpers.
+#[derive(Clone)]
 pub(crate) struct DownloadTaskContext {
     pub(crate) id: DownloadId,
     pub(crate) db: Arc<crate::db::Database>,
@@ -219,11 +247,14 @@ impl DownloadTaskContext {
         articles_failed: Option<u64>,
         articles_total: Option<u64>,
     ) {
-        let _ = self
+        if let Err(error) = self
             .db
-            .update_status(self.id, Status::Failed.to_i32())
-            .await;
-        let _ = self.db.set_error(self.id, error).await;
+            .update_status_with_error(self.id, Status::Failed.to_i32(), Some(error))
+            .await
+        {
+            tracing::error!(download_id = self.id.0, error = %error, "Failed to persist download failure");
+            return;
+        }
         self.event_tx
             .send(Event::DownloadFailed {
                 id: self.id,
