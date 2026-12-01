@@ -42,6 +42,9 @@ defmodule MydiaWeb.AdminDownloadClientsLive.Index do
   def handle_async(:built_in_applied, _result, socket),
     do: {:noreply, BuiltInEvents.refresh(socket)}
 
+  def handle_async(:usenet_save, {:ok, {:ok, :ok}} = result, socket),
+    do: {:noreply, socket |> UsenetEvents.finished(:usenet_save, result) |> load_data()}
+
   def handle_async(action, result, socket) when action in [:usenet_test, :usenet_save],
     do: {:noreply, UsenetEvents.finished(socket, action, result)}
 
@@ -426,8 +429,7 @@ defmodule MydiaWeb.AdminDownloadClientsLive.Index do
   ## Private Helpers
 
   defp load_data(socket) do
-    download_clients =
-      Settings.list_download_client_configs() |> Enum.reject(&(&1.type == :usenet))
+    download_clients = Settings.list_download_client_configs()
 
     client_health = get_client_health_status(download_clients)
 

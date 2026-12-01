@@ -8,9 +8,22 @@ defmodule Mydia.Downloads.Usenet.Settings do
   def locked?(field),
     do: System.get_env(Keyword.fetch!(BuiltInUsenet.env_vars(), field)) not in [nil, ""]
 
+  @doc "Fields exposed by the client setup form; engine storage and API binding stay internal."
+  def fields, do: BuiltInUsenet.fields() -- [:state_path, :api_port]
+
+  def sources do
+    applied = Settings.applied_config_settings_by_key()
+
+    Map.new(BuiltInUsenet.env_vars(), fn {field, variable} ->
+      {field, Settings.config_source(variable, "built_in_usenet.#{field}", applied)}
+    end)
+  end
+
   def changeset(params, current \\ Usenet.config()) do
     locked = for {field, _} <- BuiltInUsenet.env_vars(), locked?(field), do: to_string(field)
-    params = Map.drop(params, locked)
+
+    params =
+      params |> Map.take(Enum.map(fields() ++ [:providers], &to_string/1)) |> Map.drop(locked)
 
     params = normalize_providers(params, current)
 
@@ -52,7 +65,7 @@ defmodule Mydia.Downloads.Usenet.Settings do
   end
 
   defp persist(section) do
-    (BuiltInUsenet.fields() ++ [:providers])
+    (fields() ++ [:providers])
     |> Enum.reject(&locked?/1)
     |> Enum.each(&persist_field(&1, section))
 

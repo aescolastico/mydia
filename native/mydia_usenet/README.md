@@ -23,15 +23,19 @@ are tried first. Test providers, then explicitly enable the client and save.
 All connections verify TLS certificates; there is no insecure production option.
 The client accepts NZBs only through Mydia's existing acquisition flow.
 
-The form also controls concurrency, speed (KiB/s), free-space reserve, client
-priority and optional DirectUnpack. The provider list is replaced as a whole by
+The form shares the torrent client’s On/Off control, Download path, Keep free
+(GB), Download limit (KiB/s), and configuration-source badges. It also controls
+concurrency, client priority and optional DirectUnpack. The provider list is replaced as a whole by
 each higher-priority config layer (YAML → database → environment); stable IDs
 preserve blank passwords when editing. Saved passwords never populate browser
 inputs. `MYDIA_USENET_PROVIDERS` accepts a JSON array of provider records; other
 `MYDIA_USENET_*` names correspond to fields in `BuiltInUsenet.env_vars/0`.
 Environment-managed fields are locked in Settings.
 
-Default state is `/config/usenet`, with staging at `/data/usenet`. Development
+Mydia manages the queue database and restart checkpoints internally at
+`/config/usenet`; this is not an ordinary setup field. Existing state locations
+are preserved, with `MYDIA_USENET_STATE_PATH` available for deployment overrides.
+The default download path is `/data/usenet`. Development
 uses isolated per-worktree paths and an API port derived from the worktree base.
 Keep state and staging on persistent storage. Do not relocate them with existing
 jobs: this POC does not migrate queue state or staged files between directories.

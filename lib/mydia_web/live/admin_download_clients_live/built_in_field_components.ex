@@ -1,6 +1,6 @@
 defmodule MydiaWeb.AdminDownloadClientsLive.BuiltInFieldComponents do
   @moduledoc """
-  Field rows for the built-in client's settings modal
+  Shared field rows for the built-in clients' settings modals
   (`MydiaWeb.AdminDownloadClientsLive.BuiltInFormComponents`). Each row shows
   where its value comes from. An environment-sourced field is disabled, so the
   browser leaves it out of the submit and `BuiltIn.Settings` treats it as
@@ -14,6 +14,8 @@ defmodule MydiaWeb.AdminDownloadClientsLive.BuiltInFieldComponents do
   attr :label, :string, required: true
   attr :sources, :map, required: true
   attr :for, :string, default: nil
+  attr :id_prefix, :string, default: "built-in"
+  attr :env_vars, :list, default: BuiltInTorrent.env_vars()
   slot :inner_block, required: true
   slot :hint
 
@@ -21,14 +23,14 @@ defmodule MydiaWeb.AdminDownloadClientsLive.BuiltInFieldComponents do
     assigns =
       assigns
       |> assign(:source, source(assigns.sources, assigns.field))
-      |> assign(:env_var, env_var(assigns.field))
+      |> assign(:env_var, Keyword.fetch!(assigns.env_vars, assigns.field))
 
     ~H"""
     <fieldset class="fieldset">
       <legend class="fieldset-legend flex-wrap gap-2">
         <label for={@for}>{@label}</label>
         <span
-          id={"built-in-source-#{@field}"}
+          id={"#{@id_prefix}-source-#{@field}"}
           title={
             if(@source == :env,
               do:
@@ -45,7 +47,7 @@ defmodule MydiaWeb.AdminDownloadClientsLive.BuiltInFieldComponents do
         </span>
       </legend>
       {render_slot(@inner_block)}
-      <p :if={@hint != []} id={"built-in-hint-#{@field}"} class="label whitespace-normal">
+      <p :if={@hint != []} id={"#{@id_prefix}-hint-#{@field}"} class="label whitespace-normal">
         {render_slot(@hint)}
       </p>
     </fieldset>
@@ -57,14 +59,23 @@ defmodule MydiaWeb.AdminDownloadClientsLive.BuiltInFieldComponents do
   attr :label, :string, required: true
   attr :sources, :map, required: true
   attr :type, :string, default: "text"
+  attr :id_prefix, :string, default: "built-in"
+  attr :env_vars, :list, default: BuiltInTorrent.env_vars()
   attr :rest, :global, include: ~w(placeholder autocomplete min)
   slot :hint, doc: "help text under the field"
 
   def text_field(assigns) do
-    assigns = assign(assigns, :id, field_id(assigns.field))
+    assigns = assign(assigns, :id, "#{assigns.id_prefix}-field-#{assigns.field}")
 
     ~H"""
-    <.field_row field={@field} label={@label} sources={@sources} for={@id}>
+    <.field_row
+      field={@field}
+      label={@label}
+      sources={@sources}
+      for={@id}
+      id_prefix={@id_prefix}
+      env_vars={@env_vars}
+    >
       <.input
         field={@form[@field]}
         id={@id}
@@ -87,6 +98,8 @@ defmodule MydiaWeb.AdminDownloadClientsLive.BuiltInFieldComponents do
   attr :label, :string, required: true
   attr :locked?, :boolean, required: true
   attr :options, :list, required: true
+  attr :id_prefix, :string, default: "built-in"
+  attr :event, :string, default: "validate_built_in"
 
   def choice(assigns) do
     assigns = assign(assigns, :value, to_string(assigns.form[assigns.field].value))
@@ -96,15 +109,15 @@ defmodule MydiaWeb.AdminDownloadClientsLive.BuiltInFieldComponents do
       <p class="text-sm">{choice_label(@options, @value)}</p>
     <% else %>
       <.segmented_control
-        id={"built-in-#{@field}"}
+        id={"#{@id_prefix}-#{@field}"}
         value={@value}
-        event="validate_built_in"
+        event={@event}
         param={Atom.to_string(@field)}
         label={@label}
       >
         <:option
           :for={{value, label} <- @options}
-          id={"built-in-#{@field}-#{value}"}
+          id={"#{@id_prefix}-#{@field}-#{value}"}
           value={value}
           label={label}
         />
@@ -193,8 +206,6 @@ defmodule MydiaWeb.AdminDownloadClientsLive.BuiltInFieldComponents do
   defp field_id(field), do: "built-in-field-#{field}"
 
   defp source(sources, field), do: Map.get(sources, field, :default)
-
-  defp env_var(field), do: Keyword.fetch!(BuiltInTorrent.env_vars(), field)
 
   defp choice_label(options, value) do
     Enum.find_value(options, value, fn {v, label} -> if v == value, do: label end)

@@ -73,7 +73,11 @@ Typed configuration follows YAML → database → environment precedence. Provid
 lists replace the previous list as a unit; stable IDs preserve saved passwords
 on blank form submissions. The shared admin Settings modal provides provider
 editing/testing and explicit enablement. Saving an enabled configuration checks
-provider connections first. Environment-managed fields are locked.
+provider connections first. Environment-managed fields are locked. Common field names, order, source badges
+and On/Off controls reuse the torrent settings components. The running engine
+uses the same status badges/tiles, and the configured client appears in the
+shared client list. Queue-state storage and the private API binding remain
+internal deployment settings, excluded from ordinary setup submissions.
 
 The engine persists transfer checkpoints privately in SQLite. NZB-content hashes
 make repeated adds idempotent. Jobs stage into isolated per-job directories.

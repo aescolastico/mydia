@@ -15,7 +15,7 @@ defmodule MydiaWeb.AdminDownloadClientsLive.Components do
     <.admin_list id="download-clients" items={@download_clients}>
       <:empty>
         {gettext(
-          "No external download clients configured. Configure a built-in client above or add an external client."
+          "No download clients configured. Configure a built-in client above or add an external client."
         )}
       </:empty>
       <:row :let={client}>
@@ -27,7 +27,9 @@ defmodule MydiaWeb.AdminDownloadClientsLive.Components do
       </:row>
     </.admin_list>
     <div
-      :if={@download_clients != []}
+      :if={
+        Enum.any?(@download_clients, &(not Mydia.Downloads.ClientRemoval.non_seeding_type?(&1.type)))
+      }
       id="download-clients-seeding-note"
       class="flex gap-2 mt-4 text-sm text-base-content/70"
     >

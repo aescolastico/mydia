@@ -13,11 +13,13 @@
     />
     <MydiaWeb.AdminDownloadClientsLive.UsenetComponents.panel
       enabled={@usenet_enabled}
+      provider_count={@usenet_provider_count}
       status={@usenet_status}
     />
     <MydiaWeb.AdminDownloadClientsLive.UsenetComponents.settings_modal
       :if={@usenet_open}
       form={@usenet_form}
+      sources={@usenet_sources}
       passwords={@usenet_passwords}
       busy={@usenet_busy}
       test_result={@usenet_test_result}
@@ -26,7 +28,6 @@
       download_clients={@download_clients}
       client_health={@client_health}
     />
-
     <%= if assigns[:show_download_client_modal] do %>
       <MydiaWeb.AdminDownloadClientsLive.DownloadClientModalComponents.download_client_modal
         download_client_form={@download_client_form}
@@ -35,7 +36,6 @@
         editing_download_client={assigns[:editing_download_client]}
       />
     <% end %>
-
     <%= if assigns[:show_built_in_settings] do %>
       <MydiaWeb.AdminDownloadClientsLive.BuiltInFormComponents.built_in_settings_modal
         form={@built_in_form}
@@ -49,7 +49,6 @@
         env_vpn_names={@built_in_env_vpn_names}
       />
     <% end %>
-
     <%= if assigns[:pending_delete_download_client] do %>
       <MydiaWeb.AdminDownloadClientsLive.Components.delete_download_client_modal
         client={@pending_delete_download_client}

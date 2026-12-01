@@ -89,7 +89,17 @@ defmodule MydiaWeb.AdminDownloadClientsLive.BuiltInComponents do
     assigns = assign(assigns, tone: tone, label: label)
 
     ~H"""
-    <span id="built-in-state-badge" class={["badge badge-sm badge-soft gap-1.5", badge_class(@tone)]}>
+    <.runtime_badge id="built-in-state-badge" tone={@tone} label={@label} />
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :tone, :atom, required: true, values: [:success, :warning, :error, :neutral]
+  attr :label, :string, required: true
+
+  def runtime_badge(assigns) do
+    ~H"""
+    <span id={@id} class={["badge badge-sm badge-soft gap-1.5", badge_class(@tone)]}>
       <span aria-hidden="true" class={["status status-xs", status_class(@tone)]} />
       {@label}
     </span>
@@ -186,7 +196,7 @@ defmodule MydiaWeb.AdminDownloadClientsLive.BuiltInComponents do
   attr :tone, :atom, required: true, values: [:success, :warning, :error, :neutral]
   attr :tile, :any, required: true, doc: "{value, description or nil}"
 
-  defp stat_tile(assigns) do
+  def stat_tile(assigns) do
     {value, desc} = assigns.tile
     assigns = assign(assigns, value: value, desc: desc)
 
