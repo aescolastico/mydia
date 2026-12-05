@@ -578,13 +578,12 @@
               />
               <%!-- Line 4: thin inline progress (in-flight rows only) --%>
               <%= if kind == :queue do %>
-                <div class="flex items-center gap-2 mt-1.5">
+                <div class="flex items-center gap-2 mt-1.5" title={status_label}>
                   <%= if progress_indeterminate?(download) do %>
                     <%!-- No measurable %: animated bar + phase label, not a frozen 0% --%>
-                    <% {_class, phase_label} = status_badge(download) %>
-                    <progress class="progress h-1.5 flex-1"></progress>
+                    <progress class="progress h-1.5 flex-1" aria-label={status_label}></progress>
                     <span class="text-xs text-base-content/60 shrink-0 whitespace-nowrap w-16 text-right">
-                      {phase_label}
+                      {status_label}
                     </span>
                   <% else %>
                     <progress
@@ -597,8 +596,10 @@
                       ]}
                       value={format_progress(ListView.stage_percent(download))}
                       max="100"
+                      aria-label={status_label}
                     ></progress>
-                    <span class="text-xs tabular-nums text-base-content/70 shrink-0 whitespace-nowrap w-12 text-right">
+                    <span class="text-xs tabular-nums text-base-content/70 shrink-0 whitespace-nowrap min-w-12 text-right">
+                      <span :if={download.processing_stage == "importing"}>{status_label} ·</span>
                       {format_progress(ListView.stage_percent(download))}%
                     </span>
                   <% end %>
