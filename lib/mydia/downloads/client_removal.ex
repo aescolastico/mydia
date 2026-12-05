@@ -348,13 +348,22 @@ defmodule Mydia.Downloads.ClientRemoval do
         stamp_removed(download)
 
       {:error, error} ->
-        if not_found_error?(error), do: stamp_removed(download), else: {:error, error}
+        if not_found_error?(error) do
+          stamp_removed(download)
+        else
+          Downloads.update_download(download, %{
+            cleanup_error: Mydia.Storage.redact_text(inspect(error))
+          })
+
+          {:error, error}
+        end
     end
   end
 
   defp stamp(download) do
     case Downloads.update_download(download, %{
-           client_removed_at: DateTime.utc_now() |> DateTime.truncate(:second)
+           client_removed_at: DateTime.utc_now() |> DateTime.truncate(:second),
+           cleanup_error: nil
          }) do
       {:ok, _} ->
         :ok

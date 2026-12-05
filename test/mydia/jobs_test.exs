@@ -3,6 +3,60 @@ defmodule Mydia.JobsTest do
 
   alias Mydia.Jobs
 
+  describe "interrupted job recovery" do
+    test "requeues a recently executing job without touching completed jobs" do
+      now = DateTime.utc_now()
+
+      interrupted =
+        %{}
+        |> Mydia.Jobs.BlacklistCleanup.new()
+        |> Ecto.Changeset.change(%{
+          state: "executing",
+          attempted_at: now,
+          attempted_by: ["previous@pod"]
+        })
+        |> Repo.insert!()
+
+      completed =
+        %{}
+        |> Mydia.Jobs.BlacklistCleanup.new()
+        |> Ecto.Changeset.change(%{state: "completed", completed_at: now})
+        |> Repo.insert!()
+
+      assert {:ok, 1} = Jobs.reset_interrupted_jobs()
+
+      assert %{state: "available", attempted_at: nil, attempted_by: nil} =
+               Repo.reload!(interrupted)
+
+      assert Repo.reload!(completed).state == "completed"
+    end
+
+    test "reconciles after import-specific jobs and before Oban starts" do
+      children = Mydia.Application.children(queues: [default: 1])
+
+      import_queue = Enum.find_index(children, &(&1 == Mydia.Jobs.ImportQueueReconciler))
+      interrupted = Enum.find_index(children, &(&1 == Mydia.Jobs.InterruptedJobReconciler))
+      oban = Enum.find_index(children, &match?({Oban, _}, &1))
+
+      assert import_queue < interrupted
+      assert interrupted < oban
+    end
+
+    test "moves pending full imports from the default queue" do
+      import_job =
+        %{"download_id" => Ecto.UUID.generate()}
+        |> Mydia.Jobs.MediaImport.new()
+        |> Ecto.Changeset.change(queue: "default")
+        |> Repo.insert!()
+
+      other_job = %{} |> Mydia.Jobs.DownloadMonitor.new() |> Repo.insert!()
+
+      assert {:ok, 1} = Jobs.move_pending_media_import_jobs()
+      assert Repo.reload!(import_job).queue == "media_import"
+      assert Repo.reload!(other_job).queue == "default"
+    end
+  end
+
   # Oban is disabled in the test environment (config/test.exs sets
   # plugins: false, engine: false, queues: false, deliberately, to keep its
   # pool off the SQL Sandbox), so the real, running production crontab can

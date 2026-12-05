@@ -164,6 +164,58 @@ defmodule Mydia.Downloads.Client.RqbitTest do
       assert {:ok, @hash} = Rqbit.add_torrent(config, {:magnet, "magnet:?x"})
     end
 
+    test "owned submissions refuse a torrent in another workspace before changing selection", %{
+      bypass: bypass,
+      config: config
+    } do
+      Bypass.expect_once(bypass, "POST", "/torrents", fn conn ->
+        response = add_response(@hash) |> Map.put("output_folder", "/downloads/older/payload")
+        json_resp(conn, 200, response)
+      end)
+
+      assert {:error, error} =
+               Rqbit.add_torrent(config, {:magnet, "magnet:?x"},
+                 workspace_path: "/downloads/new",
+                 save_path: "/downloads/new/payload",
+                 only_files: [0]
+               )
+
+      assert error.message =~ "another download folder"
+    end
+
+    test "owned submissions require the client to confirm their payload path", %{
+      bypass: bypass,
+      config: config
+    } do
+      Bypass.expect_once(bypass, "POST", "/torrents", fn conn ->
+        json_resp(
+          conn,
+          200,
+          Map.put(add_response(@hash), "output_folder", "/downloads/new/payload")
+        )
+      end)
+
+      assert {:ok, @hash} =
+               Rqbit.add_torrent(config, {:magnet, "magnet:?x"},
+                 workspace_path: "/downloads/new",
+                 save_path: "/downloads/new/payload"
+               )
+    end
+
+    test "owned submissions reject an unconfirmed folder", %{bypass: bypass, config: config} do
+      Bypass.expect_once(bypass, "POST", "/torrents", fn conn ->
+        json_resp(conn, 200, Map.delete(add_response(@hash), "output_folder"))
+      end)
+
+      assert {:error, error} =
+               Rqbit.add_torrent(config, {:magnet, "magnet:?x"},
+                 workspace_path: "/downloads/new",
+                 save_path: "/downloads/new/payload"
+               )
+
+      assert error.message =~ "did not confirm"
+    end
+
     test "when paused: true, adds then issues a pause request", %{bypass: bypass, config: config} do
       Bypass.expect(bypass, "POST", "/torrents", fn conn ->
         json_resp(conn, 200, add_response(@hash))

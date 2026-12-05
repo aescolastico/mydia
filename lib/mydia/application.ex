@@ -86,8 +86,6 @@ defmodule Mydia.Application do
       # Crash capture is handled by Tower (see Mydia.CrashReporter.TowerReporter),
       # which auto-attaches its :logger handler on application start.
 
-      # Reset any jobs stuck in executing state from previous runs
-      reset_stale_jobs()
       # Register download client adapters after supervisor has started
       Mydia.Downloads.register_clients()
       # Register indexer adapters after supervisor has started
@@ -201,6 +199,9 @@ defmodule Mydia.Application do
         # Re-enqueues the accept/rematch/delete drains the previous node died
         # in the middle of. Same position and for the same reason as above.
         Mydia.Jobs.ImportQueueReconciler,
+        # Requeue every other job left executing by the previous process. This
+        # must run before Oban starts, while no local job can be executing.
+        Mydia.Jobs.InterruptedJobReconciler,
         {DNSCluster, query: Application.get_env(:mydia, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: Mydia.PubSub},
         # Decides which executing jobs the sidebar shows. Uses PubSub, and must
@@ -588,22 +589,6 @@ defmodule Mydia.Application do
       {:error, _reason} ->
         # Don't fail startup on cleanup errors
         :ok
-    end
-  end
-
-  defp reset_stale_jobs do
-    # Only reset stale jobs if Oban is configured to run
-    oban_config = Application.get_env(:mydia, Oban, [])
-
-    if Keyword.get(oban_config, :testing) != :manual and
-         Keyword.get(oban_config, :queues) != false do
-      case Mydia.Jobs.reset_stale_executing_jobs() do
-        {:ok, 0} ->
-          :ok
-
-        {:ok, count} ->
-          unless cli_mode?(), do: IO.puts("✓ Reset #{count} stale job(s) to available state")
-      end
     end
   end
 

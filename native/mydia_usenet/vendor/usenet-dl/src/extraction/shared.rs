@@ -298,14 +298,14 @@ pub fn extract_recursive<'a>(
                         all_files.extend(nested_files);
                     }
                     Err(e) => {
-                        // Log warning but continue with other files
-                        // Don't fail the entire extraction if one nested archive fails
+                        // A partially extracted set is not a successful download.
                         warn!(
                             download_id = download_id.0,
                             ?file,
                             error = %e,
-                            "failed to extract nested archive, continuing with other files"
+                            "failed to extract nested archive"
                         );
+                        return Err(e);
                     }
                 }
             }

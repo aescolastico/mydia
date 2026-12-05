@@ -4,6 +4,7 @@ defmodule Mydia.Jobs.MediaImport.FileImport do
   require Logger
   alias Mydia.{Downloads, Library, Media}
   alias Mydia.Accounts.Scope
+  alias Mydia.Downloads.ImportTracking
   alias Mydia.Library.ReleaseParser
   alias Mydia.Library.ReleaseParser.TargetContext
   alias Mydia.Media.Episode
@@ -31,10 +32,14 @@ defmodule Mydia.Jobs.MediaImport.FileImport do
       # from a bang call deep in the path) is captured as {:error, ...} and
       # routed through handle_import_failure, instead of crashing the Oban job
       # silently and leaving the download stuck with no error on its row.
+      ImportTracking.prepare(files_to_import)
+
       results =
         Enum.map(files_to_import, fn file ->
           try do
-            import_file(file, download, library_path, args, parser_opts)
+            ImportTracking.with_file(download, file, fn ->
+              import_file(file, download, library_path, args, parser_opts)
+            end)
           rescue
             exception ->
               Logger.error("Unhandled exception importing file",
@@ -66,39 +71,26 @@ defmodule Mydia.Jobs.MediaImport.FileImport do
       placed_sources = Placement.placed_sources(paths, results)
       placement = Placement.placement_summary(paths, results, library_path, args)
 
-      cond do
-        # All files imported successfully
-        unresolved == [] and errors == [] ->
-          {:ok, imported, placed_sources, placement}
-
-        # Some files imported, some unresolved (partial import)
-        unresolved != [] and imported != [] ->
-          flag_unresolved_files(download, unresolved)
-          {:ok, imported, placed_sources, placement}
-
-        # No files imported, all unresolved
-        unresolved != [] and imported == [] ->
-          flag_unresolved_files(download, unresolved)
-          {:error, :all_files_unresolved}
-
-        # Total failure (nothing imported, nothing unresolved — only errors).
-        # Surface a representative error reason instead of a generic
-        # :partial_import so retry/terminal classification and the user-facing
-        # message reflect the real cause (e.g. {:path_not_accessible, dir} when a
-        # whole destination directory is unwritable, which is terminal after a
-        # few attempts rather than retrying forever).
-        imported == [] ->
-          {:error, representative_error(errors)}
-
-        # Some files imported, some failed — keep the partial-import signal so
-        # the successfully-imported files are not undone by a terminal cancel,
-        # but attach the representative underlying reason so the user-facing
-        # message reflects the real cause instead of a generic hint.
-        true ->
-          {:error, {:partial_import, representative_error(errors)}}
+      if unresolved != [] do
+        flag_unresolved_files(download, unresolved)
+      else
+        clear_resolved_files(download, paths)
       end
+
+      import_result(imported, unresolved, errors, placed_sources, placement)
     end
   end
+
+  defp import_result([], _unresolved, [_ | _] = errors, _, _),
+    do: {:error, representative_error(errors)}
+
+  defp import_result(_imported, _unresolved, [_ | _] = errors, _, _),
+    do: {:error, {:partial_import, representative_error(errors)}}
+
+  defp import_result([], [_ | _], [], _, _), do: {:error, :all_files_unresolved}
+
+  defp import_result(imported, _unresolved, [], sources, placement),
+    do: {:ok, imported, sources, placement}
 
   # Picks a single error reason to represent a batch of per-file failures. When
   # the failures are uniform (the common case — e.g. the entire season directory
@@ -144,6 +136,21 @@ defmodule Mydia.Jobs.MediaImport.FileImport do
 
         "partial_pack"
       end
+    end
+  end
+
+  defp clear_resolved_files(download, paths) do
+    current = Downloads.get_download(download.id)
+
+    if match?(%{match_status: "unresolved_files"}, current) do
+      metadata = current.metadata || %{}
+      remaining = Enum.reject(metadata["unresolved_files"] || [], &(&1["path"] in paths))
+
+      {:ok, _} =
+        Downloads.update_download(current, %{
+          match_status: if(remaining == [], do: nil, else: "unresolved_files"),
+          metadata: Map.put(metadata, "unresolved_files", remaining)
+        })
     end
   end
 

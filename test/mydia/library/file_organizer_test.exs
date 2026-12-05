@@ -404,6 +404,16 @@ defmodule Mydia.Library.FileOrganizerTest do
       assert File.read!(dest) == "olddata"
     end
 
+    test "a stale source size cannot make a partial destination look complete", %{tmp_dir: tmp} do
+      source = write_file(Path.join(tmp, "src/movie.mkv"), "complete-data")
+      dest = write_file(Path.join(tmp, "lib/movie.mkv"), "partial")
+
+      assert {:error, {:source_size_changed, ^source}} =
+               FileOrganizer.place_file(source, dest, expected_size: byte_size("partial"))
+
+      assert File.read!(dest) == "partial"
+    end
+
     test "expected_size mismatch re-places a stale/partial dest", %{tmp_dir: tmp} do
       source = write_file(Path.join(tmp, "src/movie.mkv"), "complete-data")
       dest = write_file(Path.join(tmp, "lib/movie.mkv"), "partial")

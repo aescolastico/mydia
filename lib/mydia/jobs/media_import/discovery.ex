@@ -33,7 +33,9 @@ defmodule Mydia.Jobs.MediaImport.Discovery do
   def get_download_files(client_info, download) do
     case Client.get_status(client_info.adapter, client_info.config, client_info.client_id) do
       {:ok, status} ->
-        resolve_status_files(status, download.id)
+        with {:ok, files} <- resolve_status_files(status, download.id) do
+          {:ok, files, status.save_path}
+        end
 
       {:error, error} ->
         {:error, error}
@@ -46,22 +48,16 @@ defmodule Mydia.Jobs.MediaImport.Discovery do
   # cross-contaminated series libraries on galactica.
   defp resolve_status_files(%{files: files}, download_id)
        when is_list(files) and files != [] do
-    resolved =
-      files
-      |> Enum.map(&mapped_path(&1, download_id))
-      |> Enum.flat_map(&file_entry_if_exists/1)
+    paths = Enum.map(files, &mapped_path(&1, download_id))
+    missing = Enum.reject(paths, &File.exists?/1)
 
-    case resolved do
-      [] ->
-        Logger.warning("Torrent file list resolved to no existing paths",
-          download_id: download_id,
-          listed_count: length(files)
-        )
-
-        {:error, {:scoped_files_missing, length(files)}}
-
-      entries ->
-        {:ok, entries}
+    if missing == [] do
+      case Enum.flat_map(paths, &file_entry_if_exists/1) do
+        [] -> {:error, {:scoped_files_missing, length(files)}}
+        entries -> {:ok, entries}
+      end
+    else
+      {:error, {:scoped_files_missing, length(missing)}}
     end
   end
 
@@ -167,6 +163,9 @@ defmodule Mydia.Jobs.MediaImport.Discovery do
       full_path = Path.join(dir, entry)
 
       cond do
+        match?({:ok, %{type: :symlink}}, File.lstat(full_path)) ->
+          []
+
         File.regular?(full_path) ->
           [
             %{

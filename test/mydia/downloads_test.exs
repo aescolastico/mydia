@@ -182,10 +182,10 @@ defmodule Mydia.DownloadsTest do
       assert download.indexer == search_result.indexer
       assert download.download_client == client1.name
       assert download.download_client_id == "mock-client-id-123"
-      assert download.metadata.size == search_result.size
-      assert download.metadata.seeders == search_result.seeders
-      assert download.metadata.leechers == search_result.leechers
-      assert download.metadata.quality == search_result.quality
+      assert download.metadata["size"] == search_result.size
+      assert download.metadata["seeders"] == search_result.seeders
+      assert download.metadata["leechers"] == search_result.leechers
+      assert download.metadata["quality"] == Jason.decode!(Jason.encode!(search_result.quality))
     end
 
     test "initiates download with specific client when requested", %{

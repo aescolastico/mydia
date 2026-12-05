@@ -25,8 +25,13 @@ defmodule Mydia.Jobs.MediaImportClientRemovalTest do
   defmodule StubAdapter do
     @behaviour Mydia.Downloads.Client
 
+    import Ecto.Query
+
     def put_status(status), do: :persistent_term.put({__MODULE__, :status}, status)
     def take_removes, do: :persistent_term.get({__MODULE__, :removes}, [])
+
+    def imported_when_removed?,
+      do: :persistent_term.get({__MODULE__, :imported_when_removed}, false)
 
     @impl true
     def get_status(_config, _client_id) do
@@ -38,6 +43,15 @@ defmodule Mydia.Jobs.MediaImportClientRemovalTest do
 
     @impl true
     def remove_torrent(_config, id, opts) do
+      imported_at =
+        Mydia.Repo.one(
+          from(d in Mydia.Downloads.Download,
+            where: d.download_client_id == ^id,
+            select: d.imported_at
+          )
+        )
+
+      :persistent_term.put({__MODULE__, :imported_when_removed}, match?(%DateTime{}, imported_at))
       list = :persistent_term.get({__MODULE__, :removes}, [])
       :persistent_term.put({__MODULE__, :removes}, [{id, opts} | list])
       :ok
@@ -55,6 +69,42 @@ defmodule Mydia.Jobs.MediaImportClientRemovalTest do
     def resume_torrent(_config, _client_id), do: :ok
     @impl true
     def supported_protocols, do: [:torrent]
+  end
+
+  describe "SABnzbd completed folder cleanup" do
+    setup do
+      previous = Registry.lookup(:sabnzbd)
+      Registry.register(:sabnzbd, StubAdapter)
+      :persistent_term.put({StubAdapter, :removes}, [])
+
+      on_exit(fn ->
+        :persistent_term.erase({StubAdapter, :status})
+        :persistent_term.erase({StubAdapter, :removes})
+        if previous, do: Registry.register(:sabnzbd, previous)
+      end)
+
+      :ok
+    end
+
+    test "uses the client-reported job folder when a retry has no save_path", ctx do
+      %{shared_dir: shared_dir, library_root: library_root} = setup_import_dirs(ctx.tmp_dir)
+      job_dir = Path.join(shared_dir, "Silo.S01E01.Pilot.1080p")
+      File.mkdir_p!(job_dir)
+      video = Path.join(job_dir, "Silo.S01E01.Pilot.1080p.mkv")
+      File.write!(video, "silo video payload")
+      File.write!(Path.join(job_dir, "release.nfo"), "metadata")
+
+      {media_item, episode} = tv_fixture("Silo", 2023)
+      client = client_fixture("SABFolderCleanup", :sabnzbd, remove_completed: false)
+      StubAdapter.put_status(status(client_id: "sab-1", save_path: job_dir, files: [video]))
+      download = download_for(media_item, episode, client, "sab-1")
+
+      assert {:ok, :imported} = perform_job(MediaImport, %{"download_id" => download.id})
+      refute File.exists?(job_dir)
+      assert [_placed] = Path.wildcard(Path.join(library_root, "**/*.mkv"))
+      assert %DateTime{} = Downloads.get_download!(download.id).imported_at
+      assert StubAdapter.take_removes() == []
+    end
   end
 
   describe "qbittorrent with remove_completed" do
@@ -122,6 +172,7 @@ defmodule Mydia.Jobs.MediaImportClientRemovalTest do
       assert %DateTime{} = updated.imported_at
       assert %DateTime{} = updated.client_removed_at
       assert [{_, [delete_files: true]}] = StubAdapter.take_removes()
+      assert StubAdapter.imported_when_removed?()
     end
   end
 

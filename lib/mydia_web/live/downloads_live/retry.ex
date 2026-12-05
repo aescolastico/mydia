@@ -17,23 +17,7 @@ defmodule MydiaWeb.DownloadsLive.Retry do
   @spec requeue_import(Mydia.Downloads.Download.t()) ::
           {:ok, Oban.Job.t()} | {:error, term()}
   def requeue_import(download) do
-    case Downloads.update_download(
-           download,
-           Mydia.Downloads.Download.cleared_import_failure_attrs()
-         ) do
-      {:ok, updated} ->
-        %{
-          "download_id" => updated.id,
-          "save_path" => nil,
-          "cleanup_client" => true,
-          "use_hardlinks" => true
-        }
-        |> Mydia.Jobs.MediaImport.new()
-        |> Oban.insert()
-
-      error ->
-        error
-    end
+    Mydia.Downloads.Lifecycle.retry_import(download)
   end
 
   @doc """

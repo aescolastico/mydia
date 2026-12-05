@@ -134,6 +134,30 @@ defmodule Mydia.Jobs.MediaImportScopingTest do
       refute Enum.any?(library_files(library_root), &(Path.basename(&1) =~ "Star.Trek"))
     end
 
+    test "an available file cannot hide a missing sibling in the client inventory", ctx do
+      %{shared_dir: shared_dir} = setup_shared_dir(ctx.tmp_dir)
+      own = Path.join(shared_dir, "Silo.S01E01.mkv")
+      File.write!(own, "available video")
+      {media_item, episode} = tv_fixture("Silo", 2023)
+      client = client_fixture("PartiallyMissingClient")
+
+      StubAdapter.put_status(
+        status(
+          client_id: "partial-missing",
+          save_path: shared_dir,
+          files: [own, Path.join(shared_dir, "Silo.S01E02.mkv")]
+        )
+      )
+
+      download = download_for(media_item, episode, client, "partial-missing")
+
+      assert {:error, {:scoped_files_missing, 1}} =
+               perform_job(MediaImport, %{"download_id" => download.id})
+
+      assert is_nil(Mydia.Downloads.get_download!(download.id).imported_at)
+      assert File.exists?(own)
+    end
+
     test "refuses the save_path walk when the scoped files are missing", ctx do
       %{library_root: library_root, shared_dir: shared_dir} = setup_shared_dir(ctx.tmp_dir)
 

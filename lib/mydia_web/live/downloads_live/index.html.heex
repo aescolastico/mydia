@@ -572,6 +572,10 @@
                   url={@client_urls[download.download_client]}
                 />
               </div>
+              <MydiaWeb.DownloadsLive.Processing.summary
+                download={download}
+                display={@time_display}
+              />
               <%!-- Line 4: thin inline progress (in-flight rows only) --%>
               <%= if kind == :queue do %>
                 <div class="flex items-center gap-2 mt-1.5">
@@ -591,11 +595,11 @@
                           else: "progress-primary"
                         )
                       ]}
-                      value={format_progress(download.progress)}
+                      value={format_progress(ListView.stage_percent(download))}
                       max="100"
                     ></progress>
                     <span class="text-xs tabular-nums text-base-content/70 shrink-0 whitespace-nowrap w-12 text-right">
-                      {format_progress(download.progress)}%
+                      {format_progress(ListView.stage_percent(download))}%
                     </span>
                   <% end %>
                 </div>

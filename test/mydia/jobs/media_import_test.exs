@@ -591,7 +591,7 @@ defmodule Mydia.Jobs.MediaImportTest do
           download_client_id: "nilep123"
         })
 
-      assert {:error, :all_files_unresolved} =
+      assert {:cancel, :all_files_unresolved} =
                perform_job(MediaImport, %{
                  "download_id" => download.id,
                  "save_path" => download_dir
@@ -643,7 +643,7 @@ defmodule Mydia.Jobs.MediaImportTest do
           download_client_id: "missingep123"
         })
 
-      assert {:error, :all_files_unresolved} =
+      assert {:cancel, :all_files_unresolved} =
                perform_job(MediaImport, %{
                  "download_id" => download.id,
                  "save_path" => download_dir
@@ -747,7 +747,7 @@ defmodule Mydia.Jobs.MediaImportTest do
           download_client_id: "nomarkers123"
         })
 
-      assert {:error, :all_files_unresolved} =
+      assert {:cancel, :all_files_unresolved} =
                perform_job(MediaImport, %{
                  "download_id" => download.id,
                  "save_path" => download_dir
@@ -1044,9 +1044,16 @@ defmodule Mydia.Jobs.MediaImportTest do
       # The first import removed the (usenet) job folder along with the video.
       File.mkdir_p!(Path.dirname(video_file))
       File.write!(video_file, "a longer, different fake video")
-      {:ok, _} = Mydia.Downloads.update_download(Repo.reload!(download), %{imported_at: nil})
 
-      assert {:ok, :imported} = perform_job(MediaImport, run)
+      next =
+        download_fixture(
+          media_item_id: download.media_item_id,
+          completed_at: DateTime.utc_now(),
+          download_client: download.download_client,
+          download_client_id: "different-release"
+        )
+
+      assert {:ok, :imported} = perform_job(MediaImport, %{run | "download_id" => next.id})
       assert File.exists?(video_file)
     end
 
@@ -1989,7 +1996,7 @@ defmodule Mydia.Jobs.MediaImportTest do
   # though dozens of import attempts had succeeded.
   describe "partial import retry-loop (stalled detector)" do
     @tag :tmp_dir
-    test "marks imported_at even when some files remain unresolved",
+    test "keeps partial imports blocked without the stuck-detector retry loop",
          %{tmp_dir: tmp_dir} do
       _library_path = create_test_library_path(tmp_dir, :series)
 
@@ -2037,8 +2044,8 @@ defmodule Mydia.Jobs.MediaImportTest do
         })
 
       # `:partial_import` is the contract result when some files resolve and
-      # others don't — that's expected here. The bug is that `imported_at`
-      # stayed nil on this path, which is what we assert below.
+      # others don't. The blocked state prevents a retry loop while keeping
+      # the incomplete acquisition visible in the active queue.
       assert {:ok, result} =
                perform_job(MediaImport, %{
                  "download_id" => download.id,
@@ -2049,8 +2056,8 @@ defmodule Mydia.Jobs.MediaImportTest do
 
       updated = Mydia.Downloads.get_download!(download.id)
 
-      assert updated.imported_at != nil,
-             "Partial imports must set imported_at to break the stuck-detector retry loop"
+      assert is_nil(updated.imported_at)
+      assert updated.processing_state == "blocked"
 
       assert updated.match_status == "unresolved_files",
              "match_status must still surface the partial result to the Issues tab"

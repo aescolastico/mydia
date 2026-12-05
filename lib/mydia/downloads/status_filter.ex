@@ -24,8 +24,7 @@ defmodule Mydia.Downloads.StatusFilter do
       # `queued` covers the debrid lifecycle phases where the provider is
       # waiting on the swarm or Mydia's local fetcher hasn't claimed the
       # ready job yet — without this they'd vanish from the queue tab.
-      is_nil(d.imported_at) and
-        d.status in ["downloading", "seeding", "checking", "paused", "queued", "grabbing"]
+      Mydia.Downloads.Lifecycle.pending?(d)
     end)
   end
 
@@ -38,7 +37,7 @@ defmodule Mydia.Downloads.StatusFilter do
   # but may still be seeding in the download client
   def filter(downloads, :imported) do
     Enum.filter(downloads, fn d ->
-      not is_nil(d.imported_at)
+      Mydia.Downloads.Lifecycle.complete?(d)
     end)
   end
 

@@ -500,6 +500,9 @@ pub struct DownloadInfo {
 /// Options for adding a download to the queue
 #[derive(Clone, Debug, Default, Serialize, Deserialize, ToSchema)]
 pub struct DownloadOptions {
+    /// Host-owned workspace, persisted before the job enters the transfer queue.
+    #[serde(default)]
+    pub workspace_path: Option<PathBuf>,
     /// Category to assign (None = use default category)
     #[serde(default)]
     pub category: Option<String>,

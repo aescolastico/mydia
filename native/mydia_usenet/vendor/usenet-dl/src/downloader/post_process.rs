@@ -53,10 +53,9 @@ impl UsenetDownloader {
 
         // Determine download path (temp directory)
         let download_path = self
-            .config
-            .download
-            .temp_dir
-            .join(format!("download_{}", download_id.0));
+            .db
+            .payload_path(download_id, &self.config.download.temp_dir)
+            .await?;
 
         // Determine final destination
         let destination = PathBuf::from(&download.destination);
@@ -67,7 +66,7 @@ impl UsenetDownloader {
         // DirectUnpack may overlap transfer, but never bypass verification/repair.
         // Re-run extraction after verification so repaired archives cannot leave
         // stale early output in the import set.
-        let extracted = download_path.join("extracted");
+        let extracted = self.db.extraction_path(download_id, &download_path).await?;
         if extracted.exists() {
             tokio::fs::remove_dir_all(&extracted).await?;
         }

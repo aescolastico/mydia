@@ -21,7 +21,7 @@ defmodule Mydia.Jobs.MediaImport do
   """
 
   use Oban.Worker,
-    queue: :default,
+    queue: :media_import,
     max_attempts: 1000,
     # Full incomplete-state set: every normal caller (Downloads.Queue, DownloadMonitor,
     # the downloads LiveView) gets full duplicate protection, including against
@@ -35,15 +35,15 @@ defmodule Mydia.Jobs.MediaImport do
     # the keys' values in the new job's args, so every job must carry
     # `"partial"`; `new/2` below puts `false` when a caller leaves it out.
     unique: [
-      period: 600,
+      period: :infinity,
       keys: [:download_id, :partial],
       states: [:suspended, :available, :scheduled, :executing, :retryable]
     ]
 
   require Logger
-  alias Mydia.{Downloads, Media}
-  alias Mydia.Accounts.Scope
+  alias Mydia.Downloads
   alias Mydia.Downloads.ClientRemoval
+  alias Mydia.Downloads.{ImportTracking, Lifecycle}
   alias Mydia.Downloads.ImportCandidates
   alias Mydia.MediaServer.Notifier, as: MediaServerNotifier
   alias Mydia.Metadata.NfoWriter
@@ -79,15 +79,67 @@ defmodule Mydia.Jobs.MediaImport do
           | {:cancel, term()}
           | {:snooze, pos_integer()}
   @impl Oban.Worker
-  def perform(%Oban.Job{args: %{"download_id" => _} = raw_args, attempt: attempt}) do
+  def perform(%Oban.Job{args: %{"download_id" => _} = raw_args, attempt: attempt} = job) do
     args = Args.parse(raw_args)
     download_id = args.download_id
+    ImportTracking.start(download_id, job.id, args.partial)
 
     Logger.info("Starting media import",
       download_id: download_id,
       attempt: attempt
     )
 
+    # Oban uniqueness prevents new duplicate jobs, but older jobs can already
+    # be executing together after a restart. Serialize each download and read
+    # its state after taking the lock so a second worker sees imported_at.
+    lock = {{__MODULE__, download_id}, self()}
+
+    case :global.trans(lock, fn -> perform_locked(download_id, args, attempt, raw_args) end) do
+      :aborted -> {:error, :import_lock_unavailable}
+      result -> result
+    end
+  rescue
+    error ->
+      record_unexpected_failure(raw_args["download_id"], error, attempt)
+      reraise error, __STACKTRACE__
+  catch
+    :import_cancelled ->
+      {:cancel, :removal_requested}
+
+    :exit, reason ->
+      record_unexpected_failure(
+        raw_args["download_id"],
+        RuntimeError.exception(inspect(reason)),
+        attempt
+      )
+
+      exit(reason)
+  after
+    ImportTracking.stop()
+  end
+
+  defp record_unexpected_failure(id, error, attempt) do
+    case Downloads.get_download(id) do
+      nil ->
+        :ok
+
+      download ->
+        unless Lifecycle.complete?(download) do
+          Failure.handle_import_failure(
+            download,
+            {:import_exception, Mydia.Storage.redact_text(Exception.message(error))},
+            attempt
+          )
+        end
+    end
+  rescue
+    _ ->
+      # The database itself may be unavailable. The stale activity timestamp
+      # and Oban's failed attempt remain evidence; never clean sources here.
+      Logger.error("Could not persist import failure", download_id: id)
+  end
+
+  defp perform_locked(download_id, args, attempt, raw_args) do
     case fetch_download(download_id) do
       :not_found ->
         # Self-heal: the row was deleted (by failure handling, or by the user
@@ -120,7 +172,7 @@ defmodule Mydia.Jobs.MediaImport do
 
         :ok
 
-      not is_nil(download.imported_at) ->
+      Lifecycle.complete?(download) ->
         # Idempotency guard: download already imported. Duplicate enqueues
         # from polling, retries, or snooze races land here harmlessly. Do
         # NOT fall into the snooze loop or re-import below.
@@ -132,7 +184,7 @@ defmodule Mydia.Jobs.MediaImport do
         :ok
 
       args.partial ->
-        Partial.run(download, args, &place_target/4)
+        Partial.run(download, args, &Mydia.Jobs.MediaImport.Targeted.place/4)
 
       Partial.executing?(download_id) ->
         # An early import of this download is placing files right now. Running
@@ -165,10 +217,29 @@ defmodule Mydia.Jobs.MediaImport do
   defp run_full_import(download, args, attempt) do
     args = %{args | move_source: ClientRemoval.import_consumes_source?(download)}
 
+    {:ok, _} =
+      Lifecycle.transition(download.id, "importing", "running", %{
+        processing_error: nil,
+        processing_job_id: ImportTracking.job_id()
+      })
+
     case import_download(download, args) do
+      {:ok, :partial_import} ->
+        {:ok, _} =
+          Lifecycle.transition(download.id, "importing", "blocked", %{
+            imported_at: nil,
+            import_next_retry_at: nil,
+            processing_error: "Some files need matching before this download can complete."
+          })
+
+        {:ok, :partial_import}
+
       {:ok, result} ->
-        # Success - clear any retry metadata
         Failure.clear_retry_metadata(download)
+
+        {:ok, _} =
+          Lifecycle.transition(download.id, "complete", "complete", %{processing_error: nil})
+
         {:ok, result}
 
       {:error, reason} ->
@@ -240,7 +311,7 @@ defmodule Mydia.Jobs.MediaImport do
   # metadata refresh add a missing episode; past that, re-walking the same
   # files every day changes nothing, and a pending retry keeps the download
   # occupying its target. Stop and leave it in the issues queue.
-  defp terminal_failure?(:all_files_unresolved, attempt) when attempt >= 3, do: true
+  defp terminal_failure?(:all_files_unresolved, _attempt), do: true
   # Too many distinct files claiming one destination filename. Retrying tries
   # the same exhausted suffixes; the parse or the download contents need
   # looking at.
@@ -281,7 +352,21 @@ defmodule Mydia.Jobs.MediaImport do
        when is_list(target_files) and target_files != [] do
     # Re-import specific files (from resolved file mappings)
     # target_files is a list of %{"path" => path, "episode_id" => id}
-    process_targeted_import(download, target_files, args)
+    Mydia.Jobs.MediaImport.Targeted.run(download, target_files, args)
+  end
+
+  defp import_download(%{workspace_path: root} = download, args) when is_binary(root) do
+    # Custody comes from the persisted ID directory, even if the client is offline.
+    path =
+      if File.dir?(Mydia.Downloads.Workspace.extracted(root)),
+        do: Mydia.Downloads.Workspace.extracted(root),
+        else: Mydia.Downloads.Workspace.payload(root)
+
+    with {:ok, files} <- Discovery.list_files_in_path(path) do
+      if Enum.all?(files, &Mydia.Downloads.Workspace.owns?(download, &1.path)),
+        do: process_import(download, files, %{args | save_path: path}),
+        else: {:error, :source_outside_workspace}
+    end
   end
 
   defp import_download(download, args) do
@@ -289,10 +374,11 @@ defmodule Mydia.Jobs.MediaImport do
 
     if client_info do
       case Discovery.get_download_files(client_info, download) do
-        {:ok, files} when files != [] ->
+        {:ok, files, save_path} when files != [] ->
+          args = maybe_use_reported_save_path(args, save_path)
           process_import(download, files, args)
 
-        {:ok, []} ->
+        {:ok, [], _save_path} ->
           Logger.error("No files found for download", download_id: download.id)
           {:error, :no_files}
 
@@ -317,6 +403,13 @@ defmodule Mydia.Jobs.MediaImport do
       {:error, :no_client}
     end
   end
+
+  defp maybe_use_reported_save_path(%Args{save_path: nil} = args, save_path)
+       when is_binary(save_path) and save_path != "" do
+    %{args | save_path: save_path}
+  end
+
+  defp maybe_use_reported_save_path(args, _save_path), do: args
 
   # Last-resort listing when the client cannot tell us which files belong to
   # this download. This walks `save_path` recursively, so it is only safe when
@@ -516,6 +609,19 @@ defmodule Mydia.Jobs.MediaImport do
   end
 
   defp finish_import(download, imported_files, placed_sources, placement, library_path, args) do
+    with :ok <- ImportTracking.check_inventory(download.id),
+         do:
+           do_finish_import(
+             download,
+             imported_files,
+             placed_sources,
+             placement,
+             library_path,
+             args
+           )
+  end
+
+  defp do_finish_import(download, imported_files, placed_sources, placement, library_path, args) do
     # Detect partial season packs: a download that claimed to deliver N
     # episodes but actually matched fewer. Sets match_status accordingly
     # so future re-imports and reporting can recognize it. Episodes placed
@@ -532,42 +638,46 @@ defmodule Mydia.Jobs.MediaImport do
         preload: [{:media_item, :episodes}, :episode, :library_path]
       ) || download
 
-    has_unresolved = updated_download.match_status == "unresolved_files"
-
-    # Cleanup is only safe when every file resolved — keep the
-    # download in the client when some files remain unmatched so
-    # the user can manually retry after fixing the matches.
-    unless has_unresolved, do: remove_from_client(download)
+    has_unresolved =
+      updated_download.match_status == "unresolved_files" or ImportTracking.blocked?(download.id)
 
     import_update =
-      %{imported_at: DateTime.utc_now()}
+      %{imported_at: if(has_unresolved, do: nil, else: DateTime.utc_now())}
       |> put_match_status(has_unresolved, partial_pack_status)
       |> then(&Placement.attach_placement(&1, updated_download.metadata, placement))
 
-    record_import(updated_download, download, import_update, %{
-      placed_sources: placed_sources,
-      args: args,
-      library_path: library_path,
-      has_unresolved: has_unresolved
-    })
+    case record_import(updated_download, download, import_update, %{
+           placed_sources: placed_sources,
+           args: args,
+           library_path: library_path,
+           has_unresolved: has_unresolved
+         }) do
+      {:ok, recorded_download} ->
+        # Cleanup is only safe when every file resolved. Client removal must
+        # happen after the import is recorded, so a failed database write
+        # cannot delete the only remaining source before Oban retries.
+        unless has_unresolved, do: remove_from_client(recorded_download)
 
-    # Write NFO metadata files if enabled for this library path
-    if download.media_item_id do
-      NfoWriter.maybe_write_nfos(download.media_item_id)
-    end
+        # Write NFO metadata files if enabled for this library path
+        if download.media_item_id do
+          NfoWriter.maybe_write_nfos(download.media_item_id)
+        end
 
-    # Notify native media servers (Jellyfin) to scan for new content
-    # This is fire-and-forget (async) - errors won't affect import success
-    MediaServerNotifier.notify_all()
+        # Notify native media servers (Jellyfin) to scan for new content
+        MediaServerNotifier.notify_all()
 
-    if has_unresolved do
-      Logger.info("Partial import complete, unresolved files flagged",
-        download_id: download.id
-      )
+        if has_unresolved do
+          Logger.info("Partial import complete, unresolved files flagged",
+            download_id: download.id
+          )
 
-      {:ok, :partial_import}
-    else
-      {:ok, :imported}
+          {:ok, :partial_import}
+        else
+          {:ok, :imported}
+        end
+
+      {:error, _} = error ->
+        error
     end
   end
 
@@ -594,31 +704,25 @@ defmodule Mydia.Jobs.MediaImport do
     end
   end
 
-  # Always stamp `imported_at` once we've made an honest attempt, even when
-  # some files are still unresolved. `match_status` keeps surfacing the
-  # partial result in the Issues tab. Leaving `imported_at` nil on partial
-  # imports caused DownloadMonitor.list_stuck_downloads/1 to re-flag the
-  # download every poll and enqueue a fresh MediaImport job every 2 minutes,
-  # a retry loop that did no useful work but kept showing "Import stalled -
-  # never ran" in the UI.
-  #
-  # Preserve `match_status: "unresolved_files"` when present so the Issues tab
-  # can still surface partial imports. Only touch match_status when
-  # transitioning to a clean state (partial_pack or nil), never overwrite the
-  # in-progress "unresolved_files" flag.
+  # Unresolved files remain pending until explicitly matched.
   defp put_match_status(attrs, true, _partial_pack_status), do: attrs
   defp put_match_status(attrs, false, status), do: Map.put(attrs, :match_status, status)
 
   defp record_import(updated_download, download, import_update, ctx) do
-    case Downloads.update_download(updated_download, import_update) do
-      {:ok, _updated} ->
-        Placement.cleanup_sources(
-          ctx.placed_sources,
-          ctx.args,
-          download,
-          ctx.library_path.type,
-          not ctx.has_unresolved
-        )
+    stage = if ctx.has_unresolved, do: "importing", else: "complete"
+    state = if ctx.has_unresolved, do: "blocked", else: "complete"
+
+    case Lifecycle.transition(updated_download.id, stage, state, import_update) do
+      {:ok, updated} ->
+        unless ctx.has_unresolved do
+          Placement.cleanup_sources(
+            ctx.placed_sources,
+            ctx.args,
+            download,
+            ctx.library_path.type,
+            true
+          )
+        end
 
         # A successful import means whatever this item grabbed was real,
         # so the consecutive-auto-rejection counter that
@@ -634,114 +738,20 @@ defmodule Mydia.Jobs.MediaImport do
           has_unresolved: ctx.has_unresolved
         )
 
+        {:ok, updated}
+
       {:error, changeset} ->
         Logger.warning("Failed to mark download as imported",
           download_id: download.id,
           errors: inspect(changeset.errors)
         )
+
+        {:error, :import_state_not_recorded}
     end
   end
 
-  defp process_targeted_import(download, target_files, args) do
-    # Import specific files with pre-assigned episode IDs (from resolved file mappings)
-    case require_library(Paths.determine_library_path(download)) do
-      {:ok, library_path} ->
-        do_process_targeted_import(download, target_files, library_path, args)
-
-      {:error, :no_library_path} = error ->
-        Logger.error("Could not determine library path for targeted import",
-          download_id: download.id
-        )
-
-        error
-    end
-  end
-
-  # Turns "no library resolved" into an error before any file operation.
   defp require_library(nil), do: {:error, :no_library_path}
   defp require_library(library_path), do: {:ok, library_path}
-
-  defp place_target(download, target, library_path, args) do
-    path = target["path"]
-    episode_id = target["episode_id"]
-
-    if File.exists?(path) do
-      episode = if episode_id, do: Media.get_episode!(Scope.system(), episode_id), else: nil
-      file = %{path: path, name: Path.basename(path), size: File.stat!(path).size}
-
-      # Build destination path for this episode
-      dest_dir =
-        if episode && download.media_item do
-          base_dir = Paths.build_series_base_path(download.media_item, library_path, episode)
-
-          Paths.season_dir(base_dir, download.media_item, library_path, episode.season_number)
-        else
-          Paths.build_destination_path(download, library_path)
-        end
-
-      Placement.import_file_to_destination(
-        file,
-        episode,
-        dest_dir,
-        download,
-        library_path,
-        args
-      )
-    else
-      Logger.warning("Target file no longer exists", path: path, download_id: download.id)
-      {:error, :file_not_found}
-    end
-  end
-
-  defp do_process_targeted_import(download, target_files, library_path, args) do
-    results = Enum.map(target_files, &place_target(download, &1, library_path, args))
-
-    errors = Enum.filter(results, &match?({:error, _}, &1))
-
-    if errors == [] do
-      # All targeted files imported — clear match_status and the stale
-      # candidate/unresolved-file listings. Without dropping
-      # "import_candidates" and "import_candidates_at" too, a hand-matched
-      # download would keep carrying the listing (and probe verdicts) from
-      # the failure this import just resolved, forever.
-      current_metadata = download.metadata || %{}
-
-      target_paths = Enum.map(target_files, & &1["path"])
-      placement = Placement.placement_summary(target_paths, results, library_path, args)
-
-      cleaned_metadata =
-        current_metadata
-        |> Map.delete("unresolved_files")
-        |> Map.delete("import_candidates")
-        |> Map.delete("import_candidates_at")
-        |> Placement.put_placement(placement)
-
-      case Downloads.update_download(download, %{
-             imported_at: DateTime.utc_now(),
-             match_status: nil,
-             metadata: cleaned_metadata
-           }) do
-        {:ok, _updated} ->
-          placed = Placement.placed_sources(target_paths, results)
-          Placement.cleanup_sources(placed, args, download, library_path.type, true)
-
-        {:error, _changeset} ->
-          :ok
-      end
-
-      MediaServerNotifier.notify_all()
-      {:ok, :imported}
-    else
-      Logger.warning("Partial targeted import failure",
-        download_id: download.id,
-        error_count: length(errors)
-      )
-
-      # Same treatment as the bulk path: carry the representative reason so a
-      # user who just hand-resolved these files is told why it failed.
-      {:error, {:partial_import, FileImport.representative_error(errors)}}
-    end
-  end
 
   ## Paths
 

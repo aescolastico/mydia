@@ -153,14 +153,53 @@ defmodule Mydia.Storage.Local do
   byte copy can fail here.
   """
   @spec copy_file(Path.t(), Path.t()) :: :ok | {:error, File.posix()}
-  def copy_file(source, dest) do
-    case :file.copy(source, dest) do
+  def copy_file(source, dest, opts \\ []) do
+    case copy_bytes(source, dest, Keyword.get(opts, :on_progress)) do
       {:ok, _bytes} ->
         copy_mode(source, dest)
         :ok
 
       {:error, reason} ->
         {:error, reason}
+    end
+  end
+
+  # A path-to-path :file.copy runs the entire transfer inside Erlang's global
+  # file server. A large SMB copy then blocks unrelated File.stat/mkdir calls,
+  # including Exqlite reconnects, until every byte has landed. Raw handles
+  # keep the transfer in this process instead.
+  defp copy_bytes(source, dest, on_progress) do
+    with {:ok, source_io} <- :file.open(source, [:read, :raw, :binary]) do
+      try do
+        with {:ok, dest_io} <- :file.open(dest, [:write, :raw, :binary]) do
+          try do
+            copy_chunks(source_io, dest_io, on_progress, 0)
+          after
+            :file.close(dest_io)
+          end
+        end
+      after
+        :file.close(source_io)
+      end
+    end
+  end
+
+  defp copy_chunks(source, dest, nil, _bytes), do: :file.copy(source, dest)
+
+  defp copy_chunks(source, dest, on_progress, bytes) do
+    case :file.read(source, 1024 * 1024) do
+      {:ok, chunk} ->
+        with :ok <- :file.write(dest, chunk) do
+          written = bytes + byte_size(chunk)
+          on_progress.(written)
+          copy_chunks(source, dest, on_progress, written)
+        end
+
+      :eof ->
+        {:ok, bytes}
+
+      {:error, _} = error ->
+        error
     end
   end
 

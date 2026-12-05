@@ -75,7 +75,7 @@ defmodule Mydia.Jobs.MediaImport.Failure do
         DateTime.add(DateTime.utc_now(), calculate_backoff(attempt), :second)
       end
 
-    error_message = format_import_error(reason, download)
+    error_message = Mydia.Storage.redact_text(format_import_error(reason, download))
     import_failed_at = download.import_failed_at || DateTime.utc_now()
 
     attrs =
@@ -85,7 +85,9 @@ defmodule Mydia.Jobs.MediaImport.Failure do
         import_failure_reason: failure_reason_tag(reason),
         import_reported_path: failure_reported_path(reason),
         import_next_retry_at: next_retry_at,
-        import_failed_at: import_failed_at
+        import_failed_at: import_failed_at,
+        processing_state: if(terminal?, do: "blocked", else: "retrying"),
+        processing_error: error_message
       }
       |> Map.merge(path_mapping_attrs(reason))
 
@@ -132,7 +134,15 @@ defmodule Mydia.Jobs.MediaImport.Failure do
   end
 
   defp update_retry_metadata(download, attrs) do
-    Downloads.update_download(download, attrs)
+    case Mydia.Downloads.Lifecycle.transition(
+           download.id,
+           "importing",
+           attrs.processing_state,
+           attrs
+         ) do
+      {:error, :download_not_found} -> :not_found
+      result -> result
+    end
   rescue
     Ecto.StaleEntryError -> :not_found
   end
@@ -192,8 +202,8 @@ defmodule Mydia.Jobs.MediaImport.Failure do
   defp format_import_error({:scoped_files_missing, count}, download) do
     client_name = download.download_client || "the download client"
 
-    "#{client_name} listed #{count} file(s) for this download, but none of them " <>
-      "exist where Mydia looked. The client's paths likely differ from Mydia's " <>
+    "#{client_name} listed #{count} file path(s) that are unavailable where Mydia looked. " <>
+      "The full import is waiting for those files. The client's paths likely differ from Mydia's " <>
       "view of the same volume — add a path mapping or fix the mount."
   end
 
@@ -241,6 +251,11 @@ defmodule Mydia.Jobs.MediaImport.Failure do
 
     "No importable files found for #{media_type}. " <>
       "The download may contain only non-media files (samples, NFO, etc.)."
+  end
+
+  defp format_import_error(:incomplete_import_inventory, _download) do
+    "Required files from an earlier import attempt are still missing or failed. " <>
+      "The source is retained; restore the files or resolve the failed file checkpoints."
   end
 
   defp format_import_error(:partial_import, _download) do

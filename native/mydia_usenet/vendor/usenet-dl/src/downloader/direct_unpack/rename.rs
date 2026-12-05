@@ -90,6 +90,18 @@ impl DirectRenameState {
 
         // Look up the real filename
         let real_name = self.hash_to_name.get(&hash)?;
+        // PAR2 metadata is untrusted and must never move data out of this payload.
+        if real_name.is_empty()
+            || real_name.contains(['/', '\\'])
+            || real_name == "."
+            || real_name == ".."
+        {
+            tracing::warn!(
+                download_id = download_id.0,
+                "DirectRename rejected an unsafe filename"
+            );
+            return None;
+        }
 
         // Only rename if the name actually differs
         if real_name == current_filename {

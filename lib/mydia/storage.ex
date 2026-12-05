@@ -146,11 +146,11 @@ defmodule Mydia.Storage do
     do: impl(loc).put_binary(loc, rel, data, opts)
 
   @spec copy(Source.t(), Source.t()) :: :ok | {:error, Error.t()}
-  def copy(%Source{} = from, %Source{} = to) do
+  def copy(%Source{} = from, %Source{} = to, opts \\ []) do
     if same_backend?(from.location, to.location),
       do:
         impl(from.location).copy(from.location, from.relative_path, to.location, to.relative_path),
-      else: transfer(from, to)
+      else: transfer(from, to, opts)
   end
 
   @doc "Copy then delete. If the delete fails the copy is removed and the error returned."
@@ -270,17 +270,19 @@ defmodule Mydia.Storage do
 
   # Between backends a local side is used in place; S3 to S3 goes through a
   # local temp file.
-  defp transfer(%Source{location: %Location{kind: :local}} = from, to),
-    do: put_file(to, from.path)
+  defp transfer(from, to, opts \\ [])
 
-  defp transfer(from, %Source{location: %Location{kind: :local}} = to),
+  defp transfer(%Source{location: %Location{kind: :local}} = from, to, opts),
+    do: put_file(to, from.path, opts)
+
+  defp transfer(from, %Source{location: %Location{kind: :local}} = to, _opts),
     do: download(from, to.path)
 
-  defp transfer(from, to) do
+  defp transfer(from, to, opts) do
     tmp = Path.join(System.tmp_dir!(), "mydia-transfer-#{System.unique_integer([:positive])}")
 
     try do
-      with :ok <- download(from, tmp), do: put_file(to, tmp)
+      with :ok <- download(from, tmp), do: put_file(to, tmp, opts)
     after
       File.rm(tmp)
     end

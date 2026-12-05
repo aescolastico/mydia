@@ -50,7 +50,32 @@ defmodule Mydia.Downloads.Grabber do
   @spec grab_async(SearchResult.t(), keyword()) ::
           {:ok, Download.t()} | {:error, Ecto.Changeset.t() | {:task_start_failed, term()}}
   def grab_async(%SearchResult{} = search_result, opts \\ []) do
-    attrs = %{
+    attrs = attrs(search_result, opts)
+
+    supervisor = Keyword.get(opts, :supervisor, @supervisor)
+
+    with {:ok, download} <- History.create_download(attrs) do
+      start_async(download, search_result, opts, supervisor)
+    end
+  end
+
+  @doc "Synchronous acquisition with a durable identity allocated before client submission."
+  def grab_sync(search_result, opts) do
+    with :ok <- Queue.check_for_duplicate_download(search_result, opts),
+         {:ok, download} <- History.create_download(attrs(search_result, opts)) do
+      case run_grab(download, search_result, opts) do
+        :ok -> {:ok, History.get_download(download.id) || download}
+        :duplicate -> {:error, :duplicate_download}
+        {:error, reason} -> {:error, reason}
+      end
+    end
+  end
+
+  defp attrs(search_result, opts) do
+    %{
+      processing_stage: "grabbing",
+      processing_state: "queued",
+      processing_updated_at: DateTime.utc_now(),
       indexer: search_result.indexer,
       title: search_result.title,
       download_url: search_result.download_url,
@@ -59,40 +84,39 @@ defmodule Mydia.Downloads.Grabber do
       library_path_id: Keyword.get(opts, :library_path_id),
       metadata: Queue.build_download_metadata(search_result)
     }
+  end
 
-    supervisor = Keyword.get(opts, :supervisor, @supervisor)
+  defp start_async(download, search_result, opts, supervisor) do
+    start_result =
+      Task.Supervisor.start_child(supervisor, fn ->
+        run_grab(download, search_result, opts)
+      end)
 
-    with {:ok, download} <- History.create_download(attrs) do
-      start_result =
-        Task.Supervisor.start_child(supervisor, fn ->
-          run_grab(download, search_result, opts)
-        end)
+    case start_result do
+      {:error, reason} ->
+        # Nothing will ever run `run_grab/3` for this record, so the
+        # optimistic row would sit in "grabbing" until the DownloadMonitor
+        # sweep times it out — blocking re-grabs of its target for the whole
+        # timeout window. Drop it now and let the caller report the failure.
+        Logger.error("Could not start grab task",
+          download_id: download.id,
+          title: download.title,
+          reason: inspect(reason)
+        )
 
-      case start_result do
-        {:error, reason} ->
-          # Nothing will ever run `run_grab/3` for this record, so the
-          # optimistic row would sit in "grabbing" until the DownloadMonitor
-          # sweep times it out — blocking re-grabs of its target for the whole
-          # timeout window. Drop it now and let the caller report the failure.
-          Logger.error("Could not start grab task",
-            download_id: download.id,
-            title: download.title,
-            reason: inspect(reason)
-          )
+        History.delete_download(download)
+        {:error, {:task_start_failed, reason}}
 
-          History.delete_download(download)
-          {:error, {:task_start_failed, reason}}
-
-        _started ->
-          {:ok, download}
-      end
+      _started ->
+        {:ok, download}
     end
   end
 
   @doc false
   # The asynchronous part of the pipeline. Public so tests can run it
   # synchronously without the supervisor.
-  @spec run_grab(Download.t(), SearchResult.t(), keyword()) :: :ok | :error | :duplicate
+  @spec run_grab(Download.t(), SearchResult.t(), keyword()) ::
+          :ok | :duplicate | {:error, term()}
   def run_grab(%Download{} = download, %SearchResult{} = search_result, opts) do
     # Mirror initiate_download/2: normalize metadata before the duplicate
     # check so season-pack-aware guards (check_for_active_download/4) see a
@@ -102,6 +126,7 @@ defmodule Mydia.Downloads.Grabber do
     opts =
       opts
       |> Keyword.put(:exclude_download_id, download.id)
+      |> Keyword.put(:download_id, download.id)
       |> Keyword.put(:download_type, search_result.download_protocol)
 
     case Queue.check_for_duplicate_download(search_result, opts) do
@@ -125,6 +150,11 @@ defmodule Mydia.Downloads.Grabber do
     case Queue.select_and_add_to_client(search_result, opts) do
       {:ok, client_config, client_id, _detected_type, selection} ->
         finalize_success(download, client_config.name, client_id, selection, opts)
+
+      {:error, :blacklisted} ->
+        History.delete_download(download)
+        broadcast({:grab_failed, %{download_id: download.id, reason: "This release is blocked"}})
+        {:error, :blacklisted}
 
       {:error, reason} ->
         fail_grab(download, reason)
@@ -151,7 +181,7 @@ defmodule Mydia.Downloads.Grabber do
             download_id: download.id
           )
 
-          :error
+          :ok
         else
           fail_grab(download, {:record_update_failed, changeset.errors})
         end
@@ -163,7 +193,13 @@ defmodule Mydia.Downloads.Grabber do
   # The file selection is merged into the metadata written at grab_async/2.
   defp store_client_assignment(download, client_name, client_id, selection) do
     attrs =
-      %{download_client: client_name, download_client_id: client_id}
+      %{
+        download_client: client_name,
+        download_client_id: client_id,
+        processing_stage: "downloading",
+        processing_state: "running",
+        processing_updated_at: DateTime.utc_now()
+      }
       |> put_selection_metadata(download, selection)
 
     case History.update_download(download, attrs) do
@@ -220,11 +256,14 @@ defmodule Mydia.Downloads.Grabber do
       download_id: download.id
     )
 
-    History.update_download(download, %{error_message: message})
+    Mydia.Downloads.Lifecycle.transition(download.id, "grabbing", "blocked", %{
+      error_message: message,
+      processing_error: message
+    })
 
     broadcast({:grab_failed, %{download_id: download.id, reason: message}})
 
-    :error
+    {:error, reason}
   end
 
   defp emit_initiated_event(download, opts) do

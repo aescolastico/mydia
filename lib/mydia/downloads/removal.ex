@@ -128,6 +128,18 @@ defmodule Mydia.Downloads.Removal do
   """
   @spec perform(String.t(), boolean()) :: :ok | {:error, term()}
   def perform(download_id, last_attempt?) do
+    # Import acknowledges removal between files and during measured copies.
+    # Wait for its file handles before asking the client to delete the source.
+    case :global.trans(
+           {{Mydia.Jobs.MediaImport, download_id}, self()},
+           fn -> perform_locked(download_id, last_attempt?) end
+         ) do
+      :aborted -> {:error, :import_lock_unavailable}
+      result -> result
+    end
+  end
+
+  defp perform_locked(download_id, last_attempt?) do
     case Repo.get(Download, download_id) do
       %Download{removal_requested_at: %DateTime{}} = download ->
         with :ok <- remove_from_client(download),

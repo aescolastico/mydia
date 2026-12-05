@@ -20,6 +20,10 @@ defmodule MydiaWeb.DownloadsLive.Rows do
     |> annotate_auto_reject_cap()
   end
 
+  def annotate_details(downloads) do
+    downloads |> annotate() |> Enum.map(&Mydia.Downloads.Lifecycle.with_details/1)
+  end
+
   # Stamps `rematch_eligible?` on imported rows: a row is eligible only when it
   # resolves to exactly one non-trashed imported file. Packs resolve to several
   # files and can't be re-matched as a unit, so the action stays hidden for them

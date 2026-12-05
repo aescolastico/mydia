@@ -525,7 +525,10 @@ defmodule Mydia.Downloads.Client.Debrid.Fetcher do
           default_download_root()
       end
 
-    Path.join(base, state.download_id)
+    case History.get_download(state.download_id) do
+      %{workspace_path: root} when is_binary(root) -> Mydia.Downloads.Workspace.payload(root)
+      _ -> Path.join(base, state.download_id)
+    end
   end
 
   # Picks the operator-conventional download root. In the production Docker

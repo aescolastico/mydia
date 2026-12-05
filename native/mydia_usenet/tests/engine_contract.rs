@@ -546,3 +546,135 @@ async fn checkpoint_fixture(drops: u32, expected: Status, requests: usize) {
     processor.abort();
     engine.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn managed_zip_uses_uuid_payload_and_extracted_without_publication_move() {
+    use std::io::{Cursor, Write};
+    for direct_unpack in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file("Movie.2026.mkv", zip::write::FileOptions::default())
+            .unwrap();
+        zip.write_all(b"fixture media payload").unwrap();
+        let bytes = zip.finish().unwrap().into_inner();
+        let provider = Server::with_payload(false, false, Some(bytes)).await;
+        let mut settings = config(dir.path());
+        settings.servers = vec![provider.config.clone()];
+        settings.processing.direct_unpack.enabled = direct_unpack;
+        let engine = support::engine(settings).await;
+        let nzb = String::from_utf8(nzb(1))
+            .unwrap()
+            .replace("clip.mkv", "release.zip");
+        let owned = dir
+            .path()
+            .join("staging/12345678-1234-1234-1234-123456789abc");
+        let id = engine
+            .add_nzb_content(
+                nzb.as_bytes(),
+                "fixture",
+                DownloadOptions {
+                    workspace_path: Some(owned.clone()),
+                    ..DownloadOptions::default()
+                },
+            )
+            .await
+            .unwrap();
+        let processor = engine.start_queue_processor();
+        let row = terminal(&engine, id).await;
+        assert_eq!(row.status, Status::Complete.to_i32(), "{row:?}");
+        assert_eq!(
+            std::fs::read(std::path::Path::new(&row.destination).join("Movie.2026.mkv")).unwrap(),
+            b"fixture media payload"
+        );
+        assert!(owned.join("payload/release.zip").exists());
+        assert_eq!(
+            std::path::PathBuf::from(&row.destination),
+            owned.join("extracted")
+        );
+        assert!(!dir.path().join("staging/complete").exists());
+        // Reopen the engine to prove path custody does not depend on its event cache.
+        processor.abort();
+        engine.shutdown().await.unwrap();
+        let mut reopened_config = config(dir.path());
+        reopened_config.servers = vec![provider.config.clone()];
+        let engine = support::engine(reopened_config).await;
+        assert_eq!(engine.db.workspace(id).await.unwrap(), Some(owned.clone()));
+        let neighbor = dir.path().join("staging/neighbor");
+        std::fs::create_dir_all(&neighbor).unwrap();
+        std::fs::write(neighbor.join("Movie.2026.mkv"), b"neighbor").unwrap();
+        assert!(row.completed_at.is_some());
+        engine.cancel(id).await.unwrap();
+        assert!(!owned.exists());
+        assert!(neighbor.join("Movie.2026.mkv").exists());
+        processor.abort();
+        engine.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn workspace_conflict_cannot_leave_an_unowned_queued_download() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Server::start(false, false).await;
+    let mut settings = config(dir.path());
+    settings.servers = vec![provider.config.clone()];
+    let engine = support::engine(settings).await;
+    let owned = dir
+        .path()
+        .join("staging/12345678-1234-1234-1234-123456789abc");
+    let options = DownloadOptions {
+        workspace_path: Some(owned.clone()),
+        ..DownloadOptions::default()
+    };
+    let first = engine
+        .add_nzb_content(&nzb(1), "first", options.clone())
+        .await
+        .unwrap();
+    let second = String::from_utf8(nzb(1))
+        .unwrap()
+        .replace("clip.mkv", "other.mkv");
+    assert!(
+        engine
+            .add_nzb_content(second.as_bytes(), "second", options)
+            .await
+            .is_err()
+    );
+    let downloads = engine.db.get_all_downloads().await.unwrap();
+    assert_eq!(downloads.len(), 1);
+    assert_eq!(downloads[0].id, first.0);
+    assert_eq!(engine.db.workspace(first).await.unwrap(), Some(owned));
+    engine.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn corrupt_archive_never_reports_completion_or_removes_payload() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Server::with_payload(false, false, Some(b"not a zip archive".to_vec())).await;
+    let mut settings = config(dir.path());
+    settings.servers = vec![provider.config.clone()];
+    let engine = support::engine(settings).await;
+    let content = String::from_utf8(nzb(1))
+        .unwrap()
+        .replace("clip.mkv", "release.zip");
+    let owned = dir
+        .path()
+        .join("staging/12345678-1234-1234-1234-123456789abc");
+    let id = engine
+        .add_nzb_content(
+            content.as_bytes(),
+            "corrupt",
+            DownloadOptions {
+                workspace_path: Some(owned.clone()),
+                ..DownloadOptions::default()
+            },
+        )
+        .await
+        .unwrap();
+    let processor = engine.start_queue_processor();
+    let row = terminal(&engine, id).await;
+    assert_eq!(row.status, Status::Failed.to_i32(), "{row:?}");
+    assert!(row.completed_at.is_none());
+    assert!(row.error_message.is_some());
+    assert!(owned.join("payload/release.zip").exists());
+    processor.abort();
+    engine.shutdown().await.unwrap();
+}

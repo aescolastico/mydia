@@ -1434,7 +1434,7 @@ defmodule MydiaWeb.DownloadsLive.Index do
       download ->
         [download] =
           [download]
-          |> Rows.annotate()
+          |> Rows.annotate_details()
           |> enrich_path_mapping_counts()
 
         assign(socket, :drawer_download, download)

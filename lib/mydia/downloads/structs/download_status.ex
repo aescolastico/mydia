@@ -38,6 +38,7 @@ defmodule Mydia.Downloads.Structs.DownloadStatus do
     :state,
     :progress,
     :processing_stage,
+    :stage_percent,
     :download_speed,
     :upload_speed,
     :downloaded,

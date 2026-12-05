@@ -287,37 +287,68 @@ defmodule Mydia.Library.FileOrganizer do
   @spec place_file(String.t(), String.t(), keyword()) ::
           {:ok, :hardlink | :move | :copy | :skip | :exists} | {:error, any()}
   def place_file(source, dest, opts \\ []) do
-    with :ok <- confine(dest, Keyword.get(opts, :confine_to)) do
-      cond do
-        source == dest ->
-          {:ok, :skip}
+    with :ok <- confine(dest, Keyword.get(opts, :confine_to)),
+         :ok <- verify_expected_source_size(source, opts) do
+      result =
+        cond do
+          source == dest ->
+            {:ok, :skip}
 
-        Storage.s3?(dest) or Storage.s3?(source) ->
-          place_via_storage(source, dest, opts)
+          Storage.s3?(dest) or Storage.s3?(source) ->
+            place_via_storage(source, dest, opts)
 
-        Keyword.has_key?(opts, :expected_size) and File.exists?(dest) ->
-          cond do
-            file_size(dest) == Keyword.fetch!(opts, :expected_size) ->
-              {:ok, :exists}
+          Keyword.has_key?(opts, :expected_size) and File.exists?(dest) ->
+            cond do
+              file_size(dest) == Keyword.fetch!(opts, :expected_size) ->
+                {:ok, :exists}
 
-            not File.exists?(source) ->
-              # Stale/partial dest but the source is gone (e.g. a retry where only
-              # dest survived) — refuse rather than delete the only remaining copy.
-              {:error, {:size_mismatch_no_source, dest}}
+              not File.exists?(source) ->
+                # Stale/partial dest but the source is gone (e.g. a retry where only
+                # dest survived) — refuse rather than delete the only remaining copy.
+                {:error, {:size_mismatch_no_source, dest}}
 
-            true ->
-              # Stale/partial destination (e.g. a crashed copy) — drop it and re-place.
-              case File.rm(dest) do
-                :ok -> do_place(source, dest, opts)
-                {:error, reason} -> {:error, {:rm_failed, dest, reason}}
-              end
-          end
+              true ->
+                # Copy to a temporary sibling and replace the stale destination
+                # only after the complete copy has landed.
+                do_place(source, dest, opts)
+            end
 
-        true ->
-          do_place(source, dest, opts)
-      end
+          true ->
+            do_place(source, dest, opts)
+        end
+
+      verify_expected_destination_size(result, dest, opts)
     end
   end
+
+  defp verify_expected_source_size(source, opts) do
+    expected = Keyword.get(opts, :expected_size)
+
+    if is_integer(expected) and not Storage.s3?(source),
+      do: verify_source_stat(File.stat(source), expected, source),
+      else: :ok
+  end
+
+  defp verify_source_stat({:ok, %{size: size}}, size, _source), do: :ok
+  defp verify_source_stat({:ok, _}, _size, source), do: {:error, {:source_size_changed, source}}
+
+  defp verify_source_stat({:error, reason}, _size, source),
+    do: {:error, {:source_stat_failed, source, reason}}
+
+  defp verify_expected_destination_size({:ok, _} = result, dest, opts) do
+    expected = Keyword.get(opts, :expected_size)
+
+    if is_integer(expected) and not Storage.s3?(dest),
+      do: verify_destination_stat(File.stat(dest), expected, dest, result),
+      else: result
+  end
+
+  defp verify_expected_destination_size(result, _dest, _opts), do: result
+
+  defp verify_destination_stat({:ok, %{size: size}}, size, _dest, result), do: result
+
+  defp verify_destination_stat(_, _size, dest, _result),
+    do: {:error, {:destination_size_mismatch, dest}}
 
   # Private functions
 
@@ -368,7 +399,7 @@ defmodule Mydia.Library.FileOrganizer do
         {:error, error} -> {:error, {:move_failed, error}}
       end
     else
-      case Storage.copy(from, to) do
+      case Storage.copy(from, to, opts) do
         :ok -> {:ok, :copy}
         {:error, error} -> {:error, {:copy_failed, error}}
       end
@@ -401,18 +432,18 @@ defmodule Mydia.Library.FileOrganizer do
               reason: inspect(reason)
             )
 
-            do_fallback(source, dest, fallback)
+            do_fallback(source, dest, fallback, opts)
         end
       else
-        do_fallback(source, dest, fallback)
+        do_fallback(source, dest, fallback, opts)
       end
     end
   end
 
-  defp do_fallback(source, dest, :move), do: do_move_file(source, dest)
+  defp do_fallback(source, dest, :move, _opts), do: do_move_file(source, dest)
 
-  defp do_fallback(source, dest, :copy) do
-    case atomic_copy(source, dest) do
+  defp do_fallback(source, dest, :copy, opts) do
+    case atomic_copy(source, dest, opts) do
       :ok -> {:ok, :copy}
       {:error, reason} -> {:error, {:copy_failed, reason}}
     end
@@ -422,18 +453,17 @@ defmodule Mydia.Library.FileOrganizer do
   # or a killed VM midway never leaves a truncated file at `dest`. The name
   # has no video extension, so scans and folder blockers ignore the sibling,
   # and a fixed length, so a basename at the filesystem's limit still copies.
-  defp atomic_copy(source, dest) do
+  defp atomic_copy(source, dest, opts) do
     tmp = partial_path(dest)
     _ = File.rm(tmp)
 
-    with :ok <- Storage.Local.copy_file(source, tmp),
-         :ok <- verify_copy_size(source, tmp),
-         :ok <- publish_copy(tmp, dest) do
-      :ok
-    else
-      {:error, _} = error ->
-        _ = File.rm(tmp)
-        error
+    try do
+      with :ok <-
+             Storage.Local.copy_file(source, tmp, on_progress: Keyword.get(opts, :on_progress)),
+           :ok <- verify_copy_size(source, tmp),
+           do: publish_copy(tmp, dest)
+    after
+      File.rm(tmp)
     end
   end
 

@@ -7,6 +7,41 @@ use crate::{Error, Result};
 use super::{Database, Download, NewDownload};
 
 impl Database {
+    /// The persisted acquisition workspace, absent for legacy jobs.
+    pub async fn workspace(&self, id: DownloadId) -> Result<Option<std::path::PathBuf>> {
+        let path: Option<String> =
+            sqlx::query_scalar("SELECT path FROM download_workspaces WHERE download_id = ?")
+                .bind(id.0)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(path.map(std::path::PathBuf::from))
+    }
+
+    /// Resolve transfer data without moving an existing job.
+    pub async fn payload_path(
+        &self,
+        id: DownloadId,
+        legacy_root: &std::path::Path,
+    ) -> Result<std::path::PathBuf> {
+        Ok(match self.workspace(id).await? {
+            Some(root) => root.join("payload"),
+            None => legacy_root.join(format!("download_{}", id.0)),
+        })
+    }
+
+    /// Resolve extraction output under the same acquisition owner.
+    pub async fn extraction_path(
+        &self,
+        id: DownloadId,
+        payload: &std::path::Path,
+    ) -> Result<std::path::PathBuf> {
+        Ok(self
+            .workspace(id)
+            .await?
+            .unwrap_or_else(|| payload.to_path_buf())
+            .join("extracted"))
+    }
+
     /// Persist the verified output before publishing completion.
     pub async fn set_destination(&self, id: DownloadId, path: &str) -> Result<()> {
         sqlx::query("UPDATE downloads SET destination = ? WHERE id = ?")
@@ -19,6 +54,17 @@ impl Database {
 
     /// Insert a new download record
     pub async fn insert_download(&self, download: &NewDownload) -> Result<DownloadId> {
+        self.insert_download_with_workspace(download, None).await
+    }
+
+    /// Commit the acquisition and its owner together; failed ownership must
+    /// never leave a queued job that could restart with legacy paths.
+    pub async fn insert_download_with_workspace(
+        &self,
+        download: &NewDownload,
+        workspace: Option<&std::path::Path>,
+    ) -> Result<DownloadId> {
+        let mut transaction = self.pool.begin().await?;
         let now = chrono::Utc::now().timestamp();
 
         let result = sqlx::query(
@@ -46,7 +92,7 @@ impl Database {
         .bind(download.size_bytes)
         .bind(0i64) // downloaded_bytes
         .bind(now)
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await
         .map_err(|e| {
             Error::Database(DatabaseError::QueryFailed(format!(
@@ -55,7 +101,16 @@ impl Database {
             )))
         })?;
 
-        Ok(DownloadId(result.last_insert_rowid()))
+        let id = DownloadId(result.last_insert_rowid());
+        if let Some(path) = workspace {
+            sqlx::query("INSERT INTO download_workspaces (download_id, path) VALUES (?, ?)")
+                .bind(id.0)
+                .bind(path.to_string_lossy().as_ref())
+                .execute(&mut *transaction)
+                .await?;
+        }
+        transaction.commit().await?;
+        Ok(id)
     }
 
     /// Get a download by ID

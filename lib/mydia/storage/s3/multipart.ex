@@ -18,7 +18,7 @@ defmodule Mydia.Storage.S3.Multipart do
           pos_integer(),
           String.t()
         ) :: :ok | {:error, Error.t()}
-  def upload(b, key, local_path, size, part_size, concurrency, what) do
+  def upload(b, key, local_path, size, part_size, concurrency, what, on_progress \\ nil) do
     # Not :raw: a raw handle works only in the process that opened it, and
     # every part must read the same open file even if the path is replaced
     # mid-upload. The file server's pid can be shared with the part tasks.
@@ -26,13 +26,25 @@ defmodule Mydia.Storage.S3.Multipart do
       {:ok, io} ->
         try do
           with {:ok, upload_id} <- initiate(b, key, what) do
-            result =
-              each_part(size, part_size, concurrency, fn {n, offset, len} ->
-                with {:ok, data} <- pread(io, offset, len, local_path),
-                     do: upload_part(b, key, upload_id, n, data, what)
-              end)
+            try do
+              result =
+                each_part(
+                  size,
+                  part_size,
+                  concurrency,
+                  fn {n, offset, len} ->
+                    with {:ok, data} <- pread(io, offset, len, local_path),
+                         do: upload_part(b, key, upload_id, n, data, what)
+                  end,
+                  on_progress
+                )
 
-            finish(b, key, upload_id, result, what)
+              finish(b, key, upload_id, result, what)
+            catch
+              kind, reason ->
+                abort(b, key, upload_id)
+                :erlang.raise(kind, reason, __STACKTRACE__)
+            end
           end
         after
           File.close(io)
@@ -67,7 +79,7 @@ defmodule Mydia.Storage.S3.Multipart do
   # this returns, so no request of ours is running when finish/5 aborts. A
   # part the provider already received may still land after the abort; the
   # provider discards it with the upload, or lifecycle rules reap it.
-  defp each_part(size, part_size, concurrency, fun) do
+  defp each_part(size, part_size, concurrency, fun, on_progress \\ nil) do
     0
     |> Stream.iterate(&(&1 + part_size))
     |> Stream.take_while(&(&1 < size))
@@ -82,8 +94,12 @@ defmodule Mydia.Storage.S3.Multipart do
       timeout: :infinity
     )
     |> Enum.reduce_while({:ok, []}, fn
-      {:ok, {:ok, part}}, {:ok, acc} -> {:cont, {:ok, [part | acc]}}
-      {:ok, {:error, _} = error}, _ -> {:halt, error}
+      {:ok, {:ok, {n, _etag} = part}}, {:ok, acc} ->
+        if on_progress, do: on_progress.(min(n * part_size, size))
+        {:cont, {:ok, [part | acc]}}
+
+      {:ok, {:error, _} = error}, _ ->
+        {:halt, error}
     end)
   end
 

@@ -93,7 +93,7 @@ impl EngineConfig {
             ..Config::default()
         };
         config.persistence.database_path = self.state_dir.join("engine.sqlite3");
-        config.download.download_dir = self.staging_dir.join("complete");
+        config.download.download_dir.clone_from(&self.staging_dir);
         config.download.temp_dir = self.staging_dir.join("incomplete");
         config.download.max_concurrent_downloads = self.max_concurrent_downloads;
         config.download.speed_limit_bps = self.speed_limit_bps;

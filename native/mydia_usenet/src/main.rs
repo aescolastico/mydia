@@ -15,12 +15,19 @@ use std::{collections::HashMap, sync::Arc};
 use tokio::sync::{Mutex, RwLock};
 use usenet_dl::{DownloadId, DownloadOptions, Event, Status, UsenetDownloader};
 
+#[derive(Clone, Copy)]
+struct Stage {
+    name: &'static str,
+    percent: Option<f32>,
+}
+
 #[derive(Clone)]
 struct Host {
     engine: Arc<UsenetDownloader>,
     key: Arc<String>,
-    stages: Arc<RwLock<HashMap<i64, &'static str>>>,
+    stages: Arc<RwLock<HashMap<i64, Stage>>>,
     mutations: Arc<Mutex<()>>,
+    download_root: std::path::PathBuf,
 }
 type ApiResult = Result<Json<Value>, (StatusCode, Json<Value>)>;
 fn failure(_: impl std::fmt::Display) -> (StatusCode, Json<Value>) {
@@ -49,7 +56,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .parent()
         .ok_or("invalid state directory")?;
     tokio::fs::create_dir_all(state_dir).await?;
-    tokio::fs::create_dir_all(&config.download.temp_dir).await?;
+    tokio::fs::create_dir_all(&config.download.download_dir).await?;
     let state_dir = tokio::fs::canonicalize(state_dir).await?;
     let staging_dir = tokio::fs::canonicalize(
         config
@@ -75,6 +82,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     config.persistence.database_path = state_dir.join("engine.sqlite3");
     config.download.temp_dir = staging_dir.join("incomplete");
+    config.download.download_dir = staging_dir.clone();
     let address = config.server.api.bind_address;
     let key = config
         .server
@@ -89,6 +97,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         engine: engine.clone(),
         key: Arc::new(key),
         stages: Arc::default(),
+        download_root: staging_dir,
         mutations: Arc::default(),
     };
     track_stages(&host);
@@ -141,12 +150,28 @@ async fn authenticate(
 struct Add {
     nzb: String,
     name: String,
+    download_id: String,
 }
+fn valid_download_id(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(index, byte)| {
+            if [8, 13, 18, 23].contains(&index) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        })
+}
+
 async fn add(State(host): State<Host>, Json(input): Json<Add>) -> ApiResult {
     let _guard = host.mutations.lock().await;
     if input.name.is_empty() || input.name.contains(['/', '\\']) {
         return Err(failure("invalid name"));
     }
+    if !valid_download_id(&input.download_id) {
+        return Err(failure("invalid download identity"));
+    }
+    let workspace = host.download_root.join(&input.download_id);
     let hash = format!("{:x}", Sha256::digest(input.nzb.as_bytes()));
     if let Some(row) = host
         .engine
@@ -157,6 +182,17 @@ async fn add(State(host): State<Host>, Json(input): Json<Add>) -> ApiResult {
         .into_iter()
         .find(|row| row.nzb_hash.as_deref() == Some(hash.as_str()))
     {
+        if host
+            .engine
+            .db
+            .workspace(DownloadId(row.id))
+            .await
+            .map_err(failure)?
+            .as_ref()
+            != Some(&workspace)
+        {
+            return Err(failure("download already belongs to another acquisition"));
+        }
         return Ok(Json(json!({"id":row.id.to_string()})));
     }
     let id = host
@@ -164,7 +200,10 @@ async fn add(State(host): State<Host>, Json(input): Json<Add>) -> ApiResult {
         .add_nzb_content(
             input.nzb.as_bytes(),
             &input.name,
-            DownloadOptions::default(),
+            DownloadOptions {
+                workspace_path: Some(workspace),
+                ..DownloadOptions::default()
+            },
         )
         .await
         .map_err(failure)?;
@@ -197,10 +236,14 @@ async fn snapshot(host: &Host, row: usenet_dl::db::Download) -> Value {
         .await
         .get(&row.id)
         .copied()
-        .unwrap_or("verifying");
+        .unwrap_or(Stage {
+            name: "verifying",
+            percent: None,
+        });
     let status = Status::from_i32(row.status);
     json!({"id":row.id.to_string(), "name":row.name, "state":status,
-        "stage":if status == Status::Processing { Some(stage) } else { None },
+        "stage":if status == Status::Processing { Some(stage.name) } else { None },
+        "stage_percent": if status == Status::Processing { stage.percent } else { None },
         "progress": row.progress, "size":row.size_bytes, "downloaded":row.downloaded_bytes,
         "speed":if status == Status::Downloading { row.speed_bps } else { 0 }, "path":if status == Status::Complete { Some(row.destination) } else { None },
         "error":row.error_message, "added_at":row.created_at, "completed_at":row.completed_at})
@@ -263,14 +306,22 @@ fn track_stages(host: &Host) {
             match events.recv().await {
                 Ok(event) => {
                     let stage = match event {
-                        Event::Verifying { id, .. } => Some((id, "verifying")),
-                        Event::Repairing { id, .. } => Some((id, "repairing")),
-                        Event::Extracting { id, .. } => Some((id, "extracting")),
-                        Event::Complete { id, .. } => Some((id, "complete")),
+                        Event::Verifying { id, .. } => Some((id, "verifying", None)),
+                        Event::Repairing { id, .. } => Some((id, "repairing", None)),
+                        Event::Extracting { id, percent, .. } => {
+                            Some((id, "extracting", Some(percent)))
+                        }
+                        Event::Complete { id, .. } => Some((id, "complete", Some(100.0))),
                         _ => None,
                     };
-                    if let Some((id, stage)) = stage {
-                        stages.write().await.insert(id.0, stage);
+                    if let Some((id, stage, percent)) = stage {
+                        stages.write().await.insert(
+                            id.0,
+                            Stage {
+                                name: stage,
+                                percent,
+                            },
+                        );
                     }
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
@@ -285,7 +336,7 @@ fn guard_space(guard_engine: Arc<UsenetDownloader>) -> tokio::task::JoinHandle<(
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
             let config = guard_engine.get_config();
-            let low = usenet_dl::utils::get_available_space(&config.download.temp_dir)
+            let low = usenet_dl::utils::get_available_space(&config.download.download_dir)
                 .map_or(true, |free| {
                     free < config.processing.disk_space.min_free_space
                 });

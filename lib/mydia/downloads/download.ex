@@ -59,6 +59,16 @@ defmodule Mydia.Downloads.Download do
     field :metadata, Mydia.Settings.JsonMapType
     field :match_status, :string
 
+    field :cleanup_error, :string
+    field :workspace_path, :string
+    field :processing_stage, :string
+    field :processing_state, :string
+    field :processing_progress, Mydia.Settings.JsonMapType
+    field :processing_started_at, :utc_datetime_usec
+    field :processing_updated_at, :utc_datetime_usec
+    field :processing_job_id, :integer
+    field :processing_error, :string
+
     # Import tracking fields
     field :imported_at, :utc_datetime
     field :import_retry_count, :integer, default: 0
@@ -224,6 +234,15 @@ defmodule Mydia.Downloads.Download do
       :error_message,
       :metadata,
       :match_status,
+      :workspace_path,
+      :cleanup_error,
+      :processing_stage,
+      :processing_state,
+      :processing_progress,
+      :processing_started_at,
+      :processing_updated_at,
+      :processing_job_id,
+      :processing_error,
       :imported_at,
       :import_retry_count,
       :import_last_error,
@@ -247,6 +266,11 @@ defmodule Mydia.Downloads.Download do
       :removal_error
     ])
     |> validate_required([:title])
+    |> validate_inclusion(
+      :processing_stage,
+      ~w(grabbing downloading verifying repairing extracting waiting_import importing complete)
+    )
+    |> validate_inclusion(:processing_state, ~w(queued running retrying blocked complete))
     |> validate_inclusion(:match_status, ["unresolved_files", "partial_pack"])
     |> validate_inclusion(:removal_kind, ~w(cancel clear reject))
     |> foreign_key_constraint(:media_item_id)

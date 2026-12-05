@@ -111,7 +111,17 @@ impl DirectUnpackCoordinator {
         let mut processed_indices: HashSet<i32> = HashSet::new();
 
         // Create extraction destination (same path post-processing uses)
-        let extract_dest = self.download_temp_dir.join("extracted");
+        let extract_dest = match self.db.extraction_path(id, &self.download_temp_dir).await {
+            Ok(path) => path,
+            Err(_) => {
+                self.set_db_state(state::CANCELLED).await;
+                self.emit_cancelled("Cannot resolve owned extraction directory");
+                return DirectUnpackResult {
+                    state: state::CANCELLED,
+                    extracted_files: vec![],
+                };
+            }
+        };
         if let Err(e) = tokio::fs::create_dir_all(&extract_dest).await {
             tracing::warn!(
                 download_id = id.0,

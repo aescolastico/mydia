@@ -34,6 +34,17 @@ defmodule Mydia.Downloads.Structs.EnrichedDownload do
     :status,
     :progress,
     :processing_stage,
+    :processing_state,
+    :processing_progress,
+    :processing_started_at,
+    :processing_updated_at,
+    :processing_job_id,
+    :processing_error,
+    :workspace_path,
+    :cleanup_error,
+    :stage_percent,
+    :stage_events,
+    :import_files,
     :download_speed,
     :upload_speed,
     :eta,
@@ -219,6 +230,12 @@ defmodule Mydia.Downloads.Structs.EnrichedDownload do
   `path_mapping_suggestion` is read from the stored value on the row; the
   affected count is computed later by the Issues tab.
   """
+  def with_activity(enriched, download, status) do
+    enriched
+    |> struct!(Map.take(status, [:processing_stage, :stage_percent]))
+    |> struct!(import_state(download))
+  end
+
   @spec import_state(Download.t()) :: map()
   def import_state(%Download{} = download) do
     %{
@@ -232,5 +249,11 @@ defmodule Mydia.Downloads.Structs.EnrichedDownload do
       import_failed_at: download.import_failed_at,
       content_checked_at: download.content_checked_at
     }
+    |> Map.merge(
+      Mydia.Downloads.Lifecycle.state(download)
+      |> Map.reject(fn {key, value} ->
+        key == :processing_stage and value not in ~w(waiting_import importing complete grabbing)
+      end)
+    )
   end
 end

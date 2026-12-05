@@ -462,6 +462,7 @@ impl RssManager {
             if feed_config.auto_download {
                 if let Some(nzb_url) = &item.nzb_url {
                     let options = crate::types::DownloadOptions {
+                        workspace_path: None,
                         category: feed_config.category.clone(),
                         destination: None,
                         post_process: None,

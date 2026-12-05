@@ -70,40 +70,7 @@ defmodule Mydia.Downloads.Queue.Lifecycle do
 
     opts = Keyword.put(opts, :download_type, download_type)
 
-    with :ok <- Duplicates.check_for_duplicate_download(search_result, opts),
-         {:ok, client_config, client_id, detected_type, selection} <-
-           ClientSelection.select_and_add_to_client(search_result, opts),
-         {:ok, download} <-
-           ClientSelection.create_download_record_with_retry(
-             search_result,
-             client_config,
-             client_id,
-             Keyword.put(opts, :wanted_files, selection)
-           ) do
-      # Use detected type as fallback if protocol wasn't set
-      final_type = download_type || detected_type
-
-      Logger.info(
-        "Final download type: #{inspect(final_type)} (original: #{inspect(download_type)}, detected: #{inspect(detected_type)})"
-      )
-
-      # Track event
-      actor_type = Keyword.get(opts, :actor_type, :system)
-      actor_id = Keyword.get(opts, :actor_id, "downloads_context")
-
-      # Get media_item for context if available (preloaded on download)
-      download_with_media = Repo.preload(download, :media_item)
-
-      Events.download_initiated(download_with_media, actor_type, actor_id,
-        media_item: download_with_media.media_item
-      )
-
-      {:ok, download}
-    else
-      {:error, reason} = error ->
-        Logger.warning("Failed to initiate download: #{inspect(reason)}")
-        error
-    end
+    Mydia.Downloads.Grabber.grab_sync(search_result, opts)
   end
 
   def cancel_download(%Download{} = download, opts \\ []) do

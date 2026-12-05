@@ -273,7 +273,9 @@ impl UsenetDownloader {
             size_bytes: nzb.total_bytes() as i64,
         };
 
-        self.db.insert_download(&new_download).await
+        self.db
+            .insert_download_with_workspace(&new_download, options.workspace_path.as_deref())
+            .await
     }
 
     /// Insert all download files, articles (segments), and cache password if provided

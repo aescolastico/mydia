@@ -386,7 +386,7 @@ defmodule Mydia.Jobs.MediaImportPartialTest do
       assert [_] = Library.list_media_files(episode_id: ctx.ep2.id)
     end
 
-    test "an early import followed by only unresolved files still finishes", ctx do
+    test "an early import followed by unresolved files stays blocked", ctx do
       download =
         pack_download(ctx, %{
           status: "completed",
@@ -413,7 +413,8 @@ defmodule Mydia.Jobs.MediaImportPartialTest do
                })
 
       updated = Downloads.get_download!(download.id)
-      assert %DateTime{} = updated.imported_at
+      assert is_nil(updated.imported_at)
+      assert updated.processing_state == "blocked"
       assert updated.match_status == "unresolved_files"
       assert is_nil(updated.import_next_retry_at)
       assert StubAdapter.take_removes() == []
@@ -590,7 +591,7 @@ defmodule Mydia.Jobs.MediaImportPartialTest do
                Partial.enqueue(download_id, [%{"path" => "/x/a.mkv", "episode_id" => nil}])
 
       full = MediaImport.new(%{"download_id" => download_id})
-      assert Ecto.Changeset.get_field(full, :queue) == "default"
+      assert Ecto.Changeset.get_field(full, :queue) == "media_import"
     end
   end
 

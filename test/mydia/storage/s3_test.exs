@@ -37,12 +37,45 @@ defmodule Mydia.Storage.S3Test do
     File.write!(path, body)
 
     {:ok, dest} = Mydia.Storage.source(loc, "Invented Film (2031)/big.mkv")
-    assert :ok = Mydia.Storage.put_file(dest, path, part_size: 5 * @mib)
+    owner = self()
+
+    assert :ok =
+             Mydia.Storage.put_file(dest, path,
+               part_size: 5 * @mib,
+               on_progress: fn bytes -> send(owner, {:uploaded, bytes, self()}) end
+             )
+
+    assert_received {:uploaded, first, ^owner}
+    assert first == 5 * @mib
+    assert_received {:uploaded, second, ^owner}
+    assert second == 10 * @mib
+    assert_received {:uploaded, last, ^owner}
+    assert last == byte_size(body)
     assert {:ok, ^body} = Mydia.Storage.read(dest)
 
     # config/test.exs sets copy_threshold below 11 MiB, so this is UploadPartCopy.
     {:ok, copy} = Mydia.Storage.source(loc, "Invented Film (2031)/copy.mkv")
     assert :ok = Mydia.Storage.copy(dest, copy)
     assert {:ok, ^body} = Mydia.Storage.read(copy)
+  end
+
+  test "interrupting progress aborts the multipart upload without publishing partial bytes", %{
+    location: loc,
+    tmp_dir: root
+  } do
+    path = Path.join(root, "interrupt.mkv")
+    File.write!(path, :binary.copy("x", 11 * @mib))
+    {:ok, dest} = Mydia.Storage.source(loc, "interrupted.mkv")
+
+    assert :stop =
+             catch_throw(
+               Mydia.Storage.put_file(dest, path,
+                 part_size: 5 * @mib,
+                 on_progress: fn _ -> throw(:stop) end
+               )
+             )
+
+    refute Mydia.Storage.exists?(dest)
+    assert File.exists?(path)
   end
 end

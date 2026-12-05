@@ -34,7 +34,7 @@ defmodule MydiaWeb.DownloadsLive.DetailDrawer do
         quality: Quality.format(ListView.get_metadata_value(download, "quality")),
         protocol: format_protocol(ListView.get_metadata_value(download, "download_protocol")),
         seeders: ListView.get_metadata_value(download, "seeders"),
-        progress: trunc(download.progress || 0),
+        progress: trunc(ListView.stage_percent(download) || 0),
         indeterminate: ListView.progress_indeterminate?(download)
       )
 
@@ -137,6 +137,12 @@ defmodule MydiaWeb.DownloadsLive.DetailDrawer do
               <.icon name="hero-exclamation-triangle" class="size-4 mt-0.5" />
               <pre class="whitespace-pre-wrap break-words text-xs">{gettext("Couldn't remove from %{client}: %{error}", client: @download.download_client, error: @download.removal_error)}</pre>
             </div>
+
+            <MydiaWeb.DownloadsLive.Processing.summary
+              download={@download}
+              display={@display}
+              details
+            />
 
             <fieldset id="download-detail-release" class="fieldset">
               <legend class="fieldset-legend">{pgettext("release", "Release")}</legend>

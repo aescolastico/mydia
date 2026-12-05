@@ -21,7 +21,9 @@ defmodule Mydia.Downloads.Client.Usenet do
     name = (opts[:title] || "Mydia release") |> String.replace(~r{[/\\]}, "_")
 
     with {:ok, %{"id" => id}} <-
-           request(config, :post, "/downloads", json: %{nzb: content, name: name}),
+           request(config, :post, "/downloads",
+             json: %{nzb: content, name: name, download_id: opts[:download_id]}
+           ),
          do: {:ok, id}
   end
 
@@ -93,6 +95,7 @@ defmodule Mydia.Downloads.Client.Usenet do
       name: body["name"],
       state: state,
       processing_stage: body["stage"],
+      stage_percent: body["stage_percent"],
       progress: if(state == :completed, do: 100.0, else: number(body, "progress") * 1.0),
       download_speed: number(body, "speed"),
       upload_speed: 0,

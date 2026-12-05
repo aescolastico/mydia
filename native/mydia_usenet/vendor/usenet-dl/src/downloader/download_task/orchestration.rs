@@ -88,11 +88,14 @@ pub(crate) async fn run_download_task(ctx: DownloadTaskContext) {
     }
 
     // Phase 3: Create temp directory
-    let download_temp_dir = ctx
-        .config
-        .download
-        .temp_dir
-        .join(format!("download_{}", id.0));
+    let download_temp_dir = match ctx.db.payload_path(id, &ctx.config.download.temp_dir).await {
+        Ok(path) => path,
+        Err(error) => {
+            ctx.mark_failed(&error.to_string()).await;
+            ctx.remove_from_active().await;
+            return;
+        }
+    };
     if let Err(e) = tokio::fs::create_dir_all(&download_temp_dir).await {
         let msg = format!("Failed to create temp directory: {}", e);
         tracing::error!(download_id = id.0, error = %e, "Failed to create temp directory");

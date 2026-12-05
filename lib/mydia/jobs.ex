@@ -8,6 +8,23 @@ defmodule Mydia.Jobs do
   alias Mydia.Repo
   alias Oban.Job
 
+  @doc "Returns download IDs with a full import still pending or running."
+  def active_full_media_import_download_ids do
+    from(j in Job,
+      where: j.worker == "Mydia.Jobs.MediaImport",
+      where: j.state in ["suspended", "available", "scheduled", "executing", "retryable"],
+      select: j.args
+    )
+    |> Repo.all()
+    |> Enum.reduce(MapSet.new(), fn args, ids ->
+      if Map.get(args, "partial", false) == false and is_binary(args["download_id"]) do
+        MapSet.put(ids, args["download_id"])
+      else
+        ids
+      end
+    end)
+  end
+
   @doc """
   Inserts an Oban job changeset, falling back to a plain `Repo.insert/1`.
 
@@ -275,11 +292,32 @@ defmodule Mydia.Jobs do
     timeout_minutes = Keyword.get(opts, :timeout_minutes, 60)
     cutoff = DateTime.utc_now() |> DateTime.add(-timeout_minutes * 60, :second)
 
+    from(j in Job, where: j.state == "executing" and j.attempted_at < ^cutoff)
+    |> reset_executing_rows()
+  end
+
+  @doc "Requeues jobs left executing by the previous application process, before Oban starts."
+  def reset_interrupted_jobs do
+    from(j in Job, where: j.state == "executing")
+    |> reset_executing_rows()
+  end
+
+  defp reset_executing_rows(query) do
+    {count, _} =
+      Repo.update_all(query, set: [state: "available", attempted_at: nil, attempted_by: nil])
+
+    {:ok, count}
+  end
+
+  @doc "Moves unfinished full imports created before the dedicated queue existed."
+  def move_pending_media_import_jobs do
     {count, _} =
       from(j in Job,
-        where: j.state == "executing" and j.attempted_at < ^cutoff
+        where: j.worker == ^inspect(Mydia.Jobs.MediaImport),
+        where: j.queue == "default",
+        where: j.state in ~w(available scheduled retryable suspended)
       )
-      |> Repo.update_all(set: [state: "available", attempted_at: nil, attempted_by: nil])
+      |> Repo.update_all(set: [queue: "media_import"])
 
     {:ok, count}
   end

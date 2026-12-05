@@ -117,6 +117,24 @@ impl Database {
             Self::migrate_v7(&mut conn).await?;
         }
 
+        if current_version < 8 {
+            sqlx::query("BEGIN").execute(&mut *conn).await?;
+            let result: Result<()> = async {
+                sqlx::query("CREATE TABLE download_workspaces (download_id INTEGER PRIMARY KEY REFERENCES downloads(id) ON DELETE CASCADE, path TEXT NOT NULL UNIQUE)")
+                    .execute(&mut *conn).await?;
+                Self::record_migration(&mut conn, 8).await?;
+                Ok(())
+            }.await;
+            match result {
+                Ok(()) => {
+                    sqlx::query("COMMIT").execute(&mut *conn).await?;
+                }
+                Err(error) => {
+                    let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
+                    return Err(error);
+                }
+            }
+        }
         Ok(())
     }
 

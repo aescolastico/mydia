@@ -95,11 +95,17 @@ pub(super) async fn finalize_download(
         }
     };
     if total_failed > 0 {
-        let root = ctx
-            .config
-            .download
-            .temp_dir
-            .join(format!("download_{}", id.0));
+        let root = match ctx.db.payload_path(id, &ctx.config.download.temp_dir).await {
+            Ok(path) => path,
+            Err(_) => {
+                hold(
+                    &ctx,
+                    "Client could not read download ownership; check storage and resume",
+                )
+                .await;
+                return;
+            }
+        };
         let has_parity = std::fs::read_dir(root).ok().is_some_and(|entries| {
             entries.flatten().any(|entry| {
                 entry

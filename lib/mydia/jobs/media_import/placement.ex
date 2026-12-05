@@ -2,7 +2,7 @@ defmodule Mydia.Jobs.MediaImport.Placement do
   @moduledoc false
 
   require Logger
-  alias Mydia.Downloads.{ClientRemoval, ImportCandidates}
+  alias Mydia.Downloads.{ClientRemoval, ImportCandidates, ImportTracking}
   alias Mydia.Library
   alias Mydia.Library.{Dirs, FileOrganizer, MediaFile}
   alias Mydia.Settings
@@ -21,21 +21,38 @@ defmodule Mydia.Jobs.MediaImport.Placement do
 
   @doc false
   def import_file_to_destination(file, episode, dest_dir, download, library_path, args) do
-    # Ensure destination directory exists. Use the non-raising variant so a
-    # permission/filesystem error becomes a handled {:error, ...} that flows
-    # through handle_import_failure (persisting import_last_error and surfacing
-    # in the UI) instead of crashing the Oban job silently.
-    case ensure_destination_dir(dest_dir) do
-      :ok ->
-        import_file_to_existing_dir(file, episode, dest_dir, download, library_path, args)
+    # A file may grow between discovery and placement (e.g. a client reports
+    # completion before its final write is visible on a share). Never adopt an
+    # old partial destination using a stale size snapshot.
+    with true <- Mydia.Downloads.Workspace.owns?(download, file.path),
+         :ok <- source_matches_discovery?(file) do
+      # Ensure destination directory exists. Use the non-raising variant so a
+      # permission/filesystem error flows through import failure handling.
+      case ensure_destination_dir(dest_dir) do
+        :ok ->
+          import_file_to_existing_dir(file, episode, dest_dir, download, library_path, args)
 
-      {:error, reason} ->
-        Logger.error("Failed to create destination directory",
-          dest_dir: dest_dir,
-          reason: inspect(reason)
-        )
+        {:error, reason} ->
+          Logger.error("Failed to create destination directory",
+            dest_dir: dest_dir,
+            reason: inspect(reason)
+          )
 
-        {:error, {:destination_not_accessible, dest_dir}}
+          {:error, {:destination_not_accessible, dest_dir}}
+      end
+    else
+      false -> {:error, {:source_outside_workspace, file.path}}
+      {:error, _} = error -> error
+    end
+  end
+
+  defp source_matches_discovery?(file) do
+    case File.stat(file.path) do
+      {:ok, %{size: size}} when size == file.size -> :ok
+      {:ok, _} -> {:error, {:source_size_changed, file.path}}
+      {:error, :enoent} -> {:error, {:path_not_found, file.path}}
+      {:error, :eacces} -> {:error, {:path_not_accessible, file.path}}
+      {:error, reason} -> {:error, {:source_stat_failed, file.path, reason}}
     end
   end
 
@@ -277,9 +294,11 @@ defmodule Mydia.Jobs.MediaImport.Placement do
     # full copy — the difference between a retry being free and a retry
     # duplicating the file.
     place_opts = Keyword.merge(placement_opts(args), opts)
+    ImportTracking.placing(args.download_id, source, dest)
 
     case FileOrganizer.place_file(source, dest, place_opts) do
       {:ok, action} ->
+        ImportTracking.placed(args.download_id, source, dest)
         Logger.info("Placed file", from: source, to: dest, action: action)
         :ok
 
@@ -291,7 +310,11 @@ defmodule Mydia.Jobs.MediaImport.Placement do
   # Placement never removes the source: hardlink when possible, otherwise copy.
   # Sources a client no longer needs go later, via `remove_consumed_sources/3`.
   defp placement_opts(%Args{} = args),
-    do: [use_hardlinks: args.use_hardlinks, fallback: :copy]
+    do: [
+      use_hardlinks: args.use_hardlinks,
+      fallback: :copy,
+      on_progress: &ImportTracking.bytes_written/1
+    ]
 
   # A source counts as placed only when its file got a media_file record
   # (reusing an existing one on a retry included). The record's size goes
@@ -391,6 +414,11 @@ defmodule Mydia.Jobs.MediaImport.Placement do
           :ok
 
         {:error, reason} ->
+          Mydia.Downloads.update_download(download, %{
+            cleanup_error:
+              Mydia.Storage.redact_text("Could not remove #{path}: #{inspect(reason)}")
+          })
+
           Logger.warning("Kept consumed source",
             path: path,
             reason: inspect(reason),

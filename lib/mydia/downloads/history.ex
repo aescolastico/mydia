@@ -413,6 +413,7 @@ defmodule Mydia.Downloads.History do
     |> where([d], not is_nil(d.completed_at))
     |> where([d], is_nil(d.imported_at))
     |> where([d], is_nil(d.import_failed_at))
+    |> where([d], is_nil(d.processing_state) or d.processing_state != "blocked")
     |> where([d], d.completed_at < ^threshold_time)
     |> where([d], is_nil(d.removal_requested_at))
     |> maybe_preload(opts[:preload])
@@ -719,7 +720,6 @@ defmodule Mydia.Downloads.History do
       completed_at: download.completed_at || torrent_status.completed_at,
       client_completed_at: torrent_status.completed_at,
       error_message: download.error_message,
-      processing_stage: Map.get(torrent_status, :processing_stage),
       client_failure_category: torrent_status.failure_category,
       client_error_detail: torrent_status.failure_detail,
       db_completed_at: download.completed_at,
@@ -729,7 +729,7 @@ defmodule Mydia.Downloads.History do
       stalled_since: download.stalled_since,
       in_client?: true
     })
-    |> struct!(EnrichedDownload.import_state(download))
+    |> EnrichedDownload.with_activity(download, torrent_status)
   end
 
   defp enrich_download_with_unknown_status(download) do

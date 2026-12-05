@@ -290,10 +290,9 @@ impl UsenetDownloader {
             let download_start = std::time::Instant::now();
 
             // Create temp directory for this download
-            let download_temp_dir = config
-                .download
-                .temp_dir
-                .join(format!("download_{}", download_id));
+            let download_temp_dir = db
+                .payload_path(download_id, &config.download.temp_dir)
+                .await?;
             tokio::fs::create_dir_all(&download_temp_dir)
                 .await
                 .map_err(|e| {

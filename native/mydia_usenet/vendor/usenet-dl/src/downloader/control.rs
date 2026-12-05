@@ -272,11 +272,14 @@ impl UsenetDownloader {
         self.remove_from_queue(id).await;
 
         // Delete downloaded files from temp directory
-        let download_temp_dir = self
-            .config
-            .download
-            .temp_dir
-            .join(format!("download_{}", id.0));
+        let download_temp_dir = match self.db.workspace(id).await? {
+            Some(root) => root,
+            None => {
+                self.db
+                    .payload_path(id, &self.config.download.temp_dir)
+                    .await?
+            }
+        };
         if delete_files && download_temp_dir.exists() {
             tokio::fs::remove_dir_all(&download_temp_dir).await?;
         }
@@ -358,10 +361,9 @@ impl UsenetDownloader {
 
         // Determine download path (temp directory)
         let download_path = self
-            .config
-            .download
-            .temp_dir
-            .join(format!("download_{}", id.0));
+            .db
+            .payload_path(id, &self.config.download.temp_dir)
+            .await?;
 
         // Verify download files still exist
         if !download_path.exists() {
@@ -422,10 +424,9 @@ impl UsenetDownloader {
 
         // Determine download path (temp directory)
         let download_path = self
-            .config
-            .download
-            .temp_dir
-            .join(format!("download_{}", id.0));
+            .db
+            .payload_path(id, &self.config.download.temp_dir)
+            .await?;
 
         // Verify download files still exist
         if !download_path.exists() {

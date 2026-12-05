@@ -109,8 +109,8 @@ defmodule MydiaWeb.DownloadsLive.ListView do
   """
   @spec row_kind(%{required(:imported_at) => term(), optional(atom()) => term()}) ::
           :queue | :completed
-  def row_kind(%{imported_at: nil}), do: :queue
-  def row_kind(_download), do: :completed
+  def row_kind(download),
+    do: if(Mydia.Downloads.Lifecycle.complete?(download), do: :completed, else: :queue)
 
   defp blank_to_nil(value) when is_binary(value) do
     case String.trim(value) do
@@ -177,6 +177,9 @@ defmodule MydiaWeb.DownloadsLive.ListView do
   outside the Queue (imported, failed, cancelled).
   """
   @spec row_state(map()) :: String.t() | nil
+  def row_state(%{processing_stage: stage}) when stage in ~w(waiting_import importing),
+    do: "importing"
+
   def row_state(download) do
     cond do
       soft_stalled?(download) -> "stalled"
@@ -242,7 +245,32 @@ defmodule MydiaWeb.DownloadsLive.ListView do
 
   @doc "True while the download has no measurable percentage (provider-side waits)."
   @spec progress_indeterminate?(map()) :: boolean()
-  def progress_indeterminate?(download), do: download.status in ["queued", "checking"]
+  def progress_indeterminate?(download), do: is_nil(stage_percent(download))
+
+  def stage_percent(download) do
+    case Map.get(download, :processing_stage) do
+      "importing" ->
+        download
+        |> Map.get(:processing_progress)
+        |> Mydia.Downloads.Structs.ImportProgress.from_map()
+        |> Mydia.Downloads.Structs.ImportProgress.percent()
+
+      stage when stage in ~w(verifying repairing extracting) ->
+        Map.get(download, :stage_percent)
+
+      "waiting_import" ->
+        nil
+
+      "grabbing" ->
+        nil
+
+      "complete" ->
+        100.0
+
+      _ ->
+        if(download.status in ~w(queued checking), do: nil, else: download.progress)
+    end
+  end
 
   @doc """
   How a page-0 refresh should reach the `:downloads` stream.
@@ -323,20 +351,25 @@ defmodule MydiaWeb.DownloadsLive.ListView do
   # its episode and may auto-clear. There is no terminal stall badge — an
   # escalated stall is rejected outright and the row no longer exists.
   @spec status_badge(map()) :: {String.t(), String.t()}
-  def status_badge(download) do
-    if soft_stalled?(download) do
-      {status_badge_class("stalled"), status_label("stalled")}
-    else
-      label =
-        case Map.get(download, :processing_stage) do
-          "verifying" -> gettext("Verifying")
-          "repairing" -> gettext("Repairing")
-          "extracting" -> gettext("Extracting")
-          _ -> status_label(download.status)
-        end
+  def status_badge(%{processing_state: "blocked"}),
+    do: {"badge-error", gettext("Needs attention")}
 
-      {status_badge_class(download.status), label}
-    end
+  def status_badge(%{processing_state: "retrying"}),
+    do: {"badge-warning", gettext("Retry scheduled")}
+
+  def status_badge(%{processing_stage: "waiting_import"}),
+    do: {"badge-info", gettext("Queued for import")}
+
+  def status_badge(%{processing_stage: "importing"}), do: {"badge-primary", gettext("Importing")}
+  def status_badge(%{processing_stage: "complete"}), do: {"badge-success", gettext("Imported")}
+  def status_badge(%{processing_stage: "verifying"}), do: {"badge-info", gettext("Verifying")}
+  def status_badge(%{processing_stage: "repairing"}), do: {"badge-info", gettext("Repairing")}
+  def status_badge(%{processing_stage: "extracting"}), do: {"badge-info", gettext("Extracting")}
+
+  def status_badge(download) do
+    if soft_stalled?(download),
+      do: {status_badge_class("stalled"), status_label("stalled")},
+      else: {status_badge_class(download.status), status_label(download.status)}
   end
 
   defp status_badge_class(status) do

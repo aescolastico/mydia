@@ -192,8 +192,15 @@ defmodule Mydia.Downloads.Queue.ClientSelection do
           |> Keyword.put(:initial_peers, peers)
 
         with :ok <- check_space(client_config, selection, search_result, opts_with_type),
+             {:ok, save_path} <-
+               Mydia.Downloads.Workspace.prepare(client_config, opts[:download_id]),
              {:ok, client_id} <-
-               add_torrent_to_client_with_input(adapter, client_config, torrent_input, add_opts) do
+               add_torrent_to_client_with_input(
+                 adapter,
+                 client_config,
+                 torrent_input,
+                 workspace_options(add_opts, save_path)
+               ) do
           # Best effort; the removal guard applies whatever the client says.
           terms = TrackerRules.for_result(search_result)
           SeedingLimits.push(adapter, config_to_map(client_config), client_id, terms)
@@ -201,6 +208,14 @@ defmodule Mydia.Downloads.Queue.ClientSelection do
         end
       end
     end
+  end
+
+  defp workspace_options(opts, nil), do: opts
+
+  defp workspace_options(opts, payload) do
+    opts
+    |> Keyword.put(:save_path, payload)
+    |> Keyword.put(:workspace_path, Path.dirname(payload))
   end
 
   # Lists a torrent's files and decides which ones to download. Returns
@@ -317,6 +332,9 @@ defmodule Mydia.Downloads.Queue.ClientSelection do
       |> TorrentFetch.maybe_add_opt(:priority, priority)
       |> TorrentFetch.maybe_add_opt(:only_files, Keyword.get(opts, :only_files))
       |> TorrentFetch.maybe_add_opt(:initial_peers, Keyword.get(opts, :initial_peers))
+      |> TorrentFetch.maybe_add_opt(:save_path, Keyword.get(opts, :save_path))
+      |> TorrentFetch.maybe_add_opt(:download_id, Keyword.get(opts, :download_id))
+      |> TorrentFetch.maybe_add_opt(:workspace_path, Keyword.get(opts, :workspace_path))
 
     case Client.add_torrent(adapter, client_map_config, torrent_input, torrent_opts) do
       {:ok, client_id} ->

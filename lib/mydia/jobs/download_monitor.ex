@@ -182,6 +182,12 @@ defmodule Mydia.Jobs.DownloadMonitor do
       "Found #{length(completed)} newly completed, #{length(failed)} newly failed, #{length(missing)} missing downloads, #{length(stale_grabs)} stale grabs, #{length(bad_content)} bad-content downloads, #{length(active_for_stall_check)} active for stall check"
     )
 
+    Enum.each(downloads, fn download ->
+      with_download(download, :observe_lifecycle, [], fn _ ->
+        Mydia.Downloads.Lifecycle.observe(download)
+      end)
+    end)
+
     # Handle completions
     Enum.each(completed, &handle_completion/1)
 
@@ -228,13 +234,23 @@ defmodule Mydia.Jobs.DownloadMonitor do
     # scan on this pass rather than the next one.
     external_scan = ExternalTorrents.refresh()
 
-    # Detect stuck downloads (completed but never imported for >1 hour)
+    Mydia.Downloads.Lifecycle.reconcile()
+
+    # Detect completed downloads for which no full import is pending or running.
+    # Large SMB copies can legitimately run for longer than the age threshold.
     stuck = Downloads.list_stuck_downloads(preload: [:media_item])
+    active_import_ids = Mydia.Jobs.active_full_media_import_download_ids()
+    stuck = Enum.reject(stuck, &MapSet.member?(active_import_ids, &1.id))
     Logger.info("Found #{length(stuck)} stuck downloads")
     # Re-read for the same reason as the stale grabs above, and so a row whose
     # removal started mid-poll does not get a MediaImport queued.
     Enum.each(stuck, fn download ->
-      with_download(download, :stuck, [preload: [:media_item]], &handle_stuck/1)
+      with_download(
+        download,
+        :stuck,
+        [preload: [:media_item]],
+        &Mydia.Downloads.Lifecycle.queue_import/1
+      )
     end)
 
     {removal_configs, pending_removals} = ClientRemoval.finish_pending_removals()
@@ -401,31 +417,19 @@ defmodule Mydia.Jobs.DownloadMonitor do
 
     with_download(download_map, :handle_completion, [preload: [:media_item]], fn download ->
       # Mark download as completed in database (prevents reprocessing on next monitor run)
-      case Downloads.mark_download_completed(download) do
-        {:ok, download} ->
-          # Track completion event
+      case Mydia.Downloads.Lifecycle.queue_import(download, %{
+             "save_path" => download_map.save_path,
+             "use_hardlinks" => true
+           }) do
+        {:ok, _job} ->
           Events.download_completed(download, media_item: download.media_item)
-
-          # Enqueue import job - it will delete the download record after successful import
-          case enqueue_import_job(download, download_map) do
-            {:ok, _job} ->
-              Logger.info("Import job enqueued for completed download",
-                download_id: download.id
-              )
-
-            {:error, reason} ->
-              Logger.error("Failed to enqueue import job",
-                download_id: download.id,
-                reason: inspect(reason)
-              )
-          end
 
         {:error, changeset} ->
           # The row was deleted between the reload above and this write. Skipping
           # the import is correct: there is no longer a download to import.
           Logger.info("Could not mark download completed; skipping import",
             download_id: download.id,
-            errors: inspect(changeset.errors)
+            errors: inspect(changeset)
           )
       end
     end)
@@ -964,47 +968,6 @@ defmodule Mydia.Jobs.DownloadMonitor do
       "The download may have been manually deleted, or the client may have encountered an error."
   end
 
-  defp handle_stuck(download) do
-    # Calculate how long the download has been stuck
-    hours_stuck =
-      DateTime.diff(DateTime.utc_now(), download.completed_at, :hour)
-
-    Logger.warning("Download stuck - completed but never imported",
-      download_id: download.id,
-      title: download.title,
-      completed_at: download.completed_at,
-      hours_stuck: hours_stuck
-    )
-
-    error_msg =
-      "Import stalled - download completed #{hours_stuck} hour(s) ago but import never ran. " <>
-        "This may indicate the import job failed silently or was never scheduled. " <>
-        "A new import will be attempted automatically."
-
-    # Flag as failed so it appears in Issues tab
-    case Downloads.update_download(download, %{
-           import_failed_at: DateTime.utc_now(),
-           import_last_error: error_msg
-         }) do
-      {:ok, updated} ->
-        Logger.info("Stuck download flagged for investigation",
-          download_id: download.id
-        )
-
-        # Track event for user visibility
-        Events.download_failed(download, error_msg, media_item: download.media_item)
-
-        # Enqueue a new import job to retry
-        enqueue_import_job(updated)
-
-      {:error, changeset} ->
-        Logger.error("Failed to flag stuck download",
-          download_id: download.id,
-          errors: inspect(changeset.errors)
-        )
-    end
-  end
-
   # --- Stall detection ----------------------------------------------------
 
   defp grace_minutes_for(client_name, grace_map) do
@@ -1381,65 +1344,4 @@ defmodule Mydia.Jobs.DownloadMonitor do
   end
 
   defp resolve_now(_), do: DateTime.utc_now()
-
-  # --- Import job helpers -------------------------------------------------
-
-  # Enqueue import job with save_path from client status (normal completion flow)
-  defp enqueue_import_job(download, download_map) do
-    changeset =
-      %{
-        "download_id" => download.id,
-        "save_path" => download_map.save_path,
-        "cleanup_client" => true,
-        "use_hardlinks" => true
-      }
-      |> Mydia.Jobs.MediaImport.new()
-
-    try do
-      Oban.insert(changeset)
-    rescue
-      RuntimeError ->
-        # In testing mode without running Oban, insert directly via Repo
-        Mydia.Repo.insert(changeset)
-    end
-  end
-
-  # Enqueue import job for stuck downloads (save_path will be fetched by MediaImport)
-  defp enqueue_import_job(download) do
-    changeset =
-      %{
-        "download_id" => download.id,
-        "cleanup_client" => true,
-        "use_hardlinks" => true
-      }
-      |> Mydia.Jobs.MediaImport.new()
-
-    # Use Oban.insert if available, otherwise fall back to Repo.insert for testing
-    result =
-      try do
-        Oban.insert(changeset)
-      rescue
-        RuntimeError ->
-          # In testing mode without running Oban, insert directly via Repo
-          Mydia.Repo.insert(changeset)
-      end
-
-    case result do
-      {:ok, job} ->
-        Logger.info("Retry import job enqueued for stuck download",
-          download_id: download.id,
-          job_id: job.id
-        )
-
-        {:ok, job}
-
-      {:error, reason} = error ->
-        Logger.error("Failed to enqueue retry import job",
-          download_id: download.id,
-          reason: inspect(reason)
-        )
-
-        error
-    end
-  end
 end

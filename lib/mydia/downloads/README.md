@@ -1,5 +1,37 @@
 # Downloads: trackerless releases
 
+## Tracked lifecycle and owned workspaces
+
+Client completion is a transport milestone. `Downloads.Lifecycle` keeps the row
+active through verification, extraction and import; it is complete only when the
+required files are registered in the library. `queue_import/2` records completion,
+the waiting stage and the Oban job in one transaction. `reconcile/0` repairs missing
+handoffs and surfaces failed Oban attempts, including failures the worker could not
+write during a database outage. It never expires a healthy import based on age.
+
+New built-in torrent, built-in Usenet and local debrid acquisitions allocate the
+Mydia UUID before submission and persist `<download root>/<uuid>` as
+`workspace_path`. Original files live in `payload/`; extracted files live in
+`extracted/`. Managed imports use those recorded directories even when the client
+is offline. New managed jobs never move from an incomplete directory to a complete
+directory. Existing acquisitions keep their old paths. External clients retain
+their layout and use explicit file lists and path mappings; a missing listed file
+blocks the full import instead of silently shrinking it.
+
+`ImportTracking` checkpoints the required inventory before placement and records
+each destination before copying. Sources remain until library registration and
+the final lifecycle write succeed. Retries reuse verified registered files and
+cannot complete while required checkpoints remain unfinished. Partial matching
+leaves the download blocked, with `imported_at` unset. Per-download serialization
+also coordinates removal; cancellation closes the copy and removes its temporary
+destination before cleanup can proceed.
+
+The queue shows stage progress, actual copied bytes/files, current file, last
+activity, errors and retry time. Unknown native progress stays indeterminate.
+Progress writes are throttled to three seconds, with immediate file boundaries.
+Cleanup failures are recorded separately from successful import. The drawer shows
+the workspace, per-file checkpoints and recent stage transitions.
+
 ## Two paths let a trackerless release reach the client
 
 Both stall at exactly 0 bytes wherever DHT cannot reach the swarm. On galactica,
@@ -344,10 +376,9 @@ recorded episode and a path that exists on this host are imported early.
 A partial `MediaImport` job (`"partial" => true`) is unique on
 `[:download_id, :partial]`, so it never swallows the full import enqueued at
 completion, and a second partial job is dropped until the first finishes.
-Partial jobs run on the single-slot `:early_import` queue, so two of them never
-copy at once even when a copy outlasts the 600-second unique period (the
-second one's atomic copy would remove the first one's temp file); full imports
-stay on `:default`. A full import that starts while a partial job for the
+Partial jobs run on the single-slot `:early_import` queue. Full imports use
+`:media_import`; uniqueness has no time limit while a job is active, and both
+modes share a per-download lock and file ledger. A full import that starts while a partial job for the
 download is executing snoozes 30 seconds (a snooze does not use an attempt).
 No Oban Lifeline runs, so a crash, a restart or a queue restarted inside this
 node leaves an orphaned `executing` row. An executing partial row counts only

@@ -138,13 +138,19 @@ defmodule Mydia.Storage.S3 do
 
     with :ok <- Request.check(b),
          {:ok, %File.Stat{size: size}} <- local_stat(local_path) do
-      if size <= part_size do
-        with {:ok, body} <- read_local(local_path), do: put_object(b, key, body, [], what)
-      else
-        Multipart.upload(b, key, local_path, size, part_size, concurrency(), what)
-      end
+      upload_file(b, key, local_path, size, part_size, what, opts[:on_progress])
     end
   end
+
+  defp upload_file(b, key, path, size, part_size, what, callback) when size <= part_size do
+    with {:ok, body} <- read_local(path), :ok <- put_object(b, key, body, [], what) do
+      if callback, do: callback.(size)
+      :ok
+    end
+  end
+
+  defp upload_file(b, key, path, size, part_size, what, callback),
+    do: Multipart.upload(b, key, path, size, part_size, concurrency(), what, callback)
 
   @impl true
   def put_binary(%Location{backend: b} = loc, rel, data, opts) do

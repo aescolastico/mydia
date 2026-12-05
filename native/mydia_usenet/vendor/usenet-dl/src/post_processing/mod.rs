@@ -197,7 +197,7 @@ impl PostProcessor {
         );
 
         // The extracted files should be in the same location the extract stage uses
-        let extracted_path = download_path.join("extracted");
+        let extracted_path = self.db.extraction_path(download_id, &download_path).await?;
         let source = if extracted_path.is_dir() {
             extracted_path
         } else {
@@ -205,6 +205,9 @@ impl PostProcessor {
             download_path.clone()
         };
 
+        if self.db.workspace(download_id).await?.is_some() {
+            return Ok(source);
+        }
         let final_path = self
             .run_move_stage(download_id, &source, &destination)
             .await?;
@@ -243,11 +246,12 @@ impl PostProcessor {
         // Run only extract and move stages
         let extracted_path = self.run_extract_stage(download_id, &download_path).await?;
 
-        let final_path = self
-            .run_move_stage(download_id, &extracted_path, &destination)
-            .await?;
-
-        Ok(final_path)
+        if self.db.workspace(download_id).await?.is_some() {
+            Ok(extracted_path)
+        } else {
+            self.run_move_stage(download_id, &extracted_path, &destination)
+                .await
+        }
     }
 
     /// Execute the extract stage
@@ -297,7 +301,7 @@ impl PostProcessor {
         );
 
         // Create extraction destination directory
-        let extract_dest = download_path.join("extracted");
+        let extract_dest = self.db.extraction_path(download_id, download_path).await?;
         tokio::fs::create_dir_all(&extract_dest).await?;
 
         // Collect passwords from all sources
@@ -305,7 +309,7 @@ impl PostProcessor {
 
         // Extract all archives with progress tracking
         self.extract_archives(download_id, &archives, &extract_dest, &passwords)
-            .await;
+            .await?;
 
         // Emit ExtractComplete event
         self.event_tx
@@ -372,7 +376,7 @@ impl PostProcessor {
         archives: &[PathBuf],
         extract_dest: &Path,
         passwords: &crate::extraction::PasswordList,
-    ) {
+    ) -> Result<()> {
         for (i, archive_path) in archives.iter().enumerate() {
             let archive_name = archive_path
                 .file_name()
@@ -427,12 +431,14 @@ impl PostProcessor {
                         download_id = download_id.0,
                         ?archive_path,
                         error = %e,
-                        "failed to extract archive {}, continuing with others",
+                        "failed to extract archive {}",
                         archive_name
                     );
+                    return Err(e);
                 }
             }
         }
+        Ok(())
     }
 
     /// Detect all archives in the download directory

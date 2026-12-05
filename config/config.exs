@@ -275,6 +275,9 @@ config :mydia, Oban,
   queues: [
     critical: 10,
     default: 5,
+    # SQLite permits one writer at a time. Bound concurrent SMB imports without
+    # consuming the default queue's capacity for download monitoring.
+    media_import: 2,
     media: 3,
     search: 2,
     analysis: 2,

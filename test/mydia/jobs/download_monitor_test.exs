@@ -527,7 +527,42 @@ defmodule Mydia.Jobs.DownloadMonitorTest do
   end
 
   describe "stuck download detection" do
-    test "detects and flags downloads that completed but never imported" do
+    test "does not flag a long-running full import as stuck" do
+      setup_runtime_config([])
+      media_item = media_item_fixture()
+
+      download =
+        download_fixture(%{
+          media_item_id: media_item.id,
+          download_client: "test-client",
+          download_client_id: "copy-in-progress",
+          completed_at: DateTime.add(DateTime.utc_now(), -2, :hour),
+          imported_at: nil,
+          import_failed_at: nil
+        })
+
+      {:ok, job} =
+        %{"download_id" => download.id}
+        |> Mydia.Jobs.MediaImport.new()
+        |> Repo.insert()
+
+      job
+      |> Ecto.Changeset.change(state: "executing")
+      |> Repo.update!()
+
+      assert :ok = perform_job(DownloadMonitor, %{})
+      assert is_nil(Downloads.get_download!(download.id).import_failed_at)
+
+      assert 1 ==
+               Repo.aggregate(
+                 from(j in Oban.Job,
+                   where: j.worker == "Mydia.Jobs.MediaImport" and j.state == "executing"
+                 ),
+                 :count
+               )
+    end
+
+    test "repairs a missing import handoff without inventing a failure" do
       setup_runtime_config([])
       media_item = media_item_fixture()
 
@@ -552,10 +587,10 @@ defmodule Mydia.Jobs.DownloadMonitorTest do
       # Run the job
       assert :ok = perform_job(DownloadMonitor, %{})
 
-      # Stuck download should now have import_failed_at set
       updated = Downloads.get_download!(stuck_download.id)
-      assert updated.import_failed_at != nil
-      assert updated.import_last_error =~ "Import stalled"
+      assert is_nil(updated.import_failed_at)
+      assert updated.processing_stage == "waiting_import"
+      assert updated.processing_job_id
     end
 
     test "enqueues import retry job for stuck downloads" do

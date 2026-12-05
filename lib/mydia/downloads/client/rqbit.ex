@@ -166,10 +166,29 @@ defmodule Mydia.Downloads.Client.Rqbit do
         {:error, Error.parse_error("rqbit add response missing info_hash", %{body: resp_body})}
 
       info_hash ->
-        with :ok <- reconcile_only_files(config, info_hash, resp_body, opts[:only_files]) do
+        with :ok <- confirm_workspace(resp_body, opts[:workspace_path]),
+             :ok <- reconcile_only_files(config, info_hash, resp_body, opts[:only_files]) do
           maybe_pause_after_add(config, info_hash, opts)
           {:ok, info_hash}
         end
+    end
+  end
+
+  # AlreadyManaged also ignores output_folder. Never attach a new acquisition
+  # to an older torrent's files or change its selection on a failed handoff.
+  defp confirm_workspace(_response, nil), do: :ok
+
+  defp confirm_workspace(response, workspace) do
+    expected = Mydia.Downloads.Workspace.payload(workspace)
+
+    case response["output_folder"] do
+      path when is_binary(path) ->
+        if Path.expand(path) == Path.expand(expected),
+          do: :ok,
+          else: {:error, Error.api_error("Torrent already belongs to another download folder")}
+
+      _ ->
+        {:error, Error.parse_error("rqbit did not confirm the download folder")}
     end
   end
 
