@@ -6,7 +6,7 @@ defmodule Mydia.Jobs.MediaImport.Identification do
 
   alias Mydia.Downloads
   alias Mydia.Downloads.ImportCandidates
-  alias Mydia.Jobs.MediaImport.Candidate
+  alias Mydia.Jobs.MediaImport.{Candidate, MovieIdentity, SourceNames}
   alias Mydia.Library.{ContentProbe, ReleaseParser, Text}
   alias Mydia.Library.ReleaseParser.TargetContext
   alias Mydia.Library.Structs.ContentProbeResult
@@ -15,13 +15,21 @@ defmodule Mydia.Jobs.MediaImport.Identification do
   @sidecar_extensions ~w(.nfo .sfv .par2 .nzb .srt .ass .ssa .sub .idx .sup .vtt .jpg .jpeg .png .webp .gif)
 
   def prepare(files, download, library_type, parser_opts) do
-    files
+    candidates = Enum.map(files, &candidate(&1, parser_opts))
+    ensure_active!(download.id)
+
+    source_names =
+      candidates
+      |> Enum.filter(&(needs_episode_identity?(&1, download) and not sidecar?(&1)))
+      |> SourceNames.for_download(download)
+
+    candidates
     |> Enum.chunk_every(@probe_concurrency)
     |> Enum.flat_map(fn batch ->
       ensure_active!(download.id)
 
       results =
-        Task.async_stream(batch, &identify(&1, download, library_type, parser_opts),
+        Task.async_stream(batch, &identify(&1, download, library_type, source_names),
           max_concurrency: @probe_concurrency,
           timeout: :infinity
         )
@@ -30,7 +38,7 @@ defmodule Mydia.Jobs.MediaImport.Identification do
       |> Enum.zip(results)
       |> Enum.flat_map(fn
         {_file, {:ok, candidates}} -> candidates
-        {file, {:exit, _reason}} -> [unresolved(candidate(file, parser_opts))]
+        {candidate, {:exit, _reason}} -> [unresolved(candidate)]
       end)
     end)
     |> disallow_ambiguous_fallbacks()
@@ -61,20 +69,19 @@ defmodule Mydia.Jobs.MediaImport.Identification do
     end
   end
 
-  defp identify(file, download, library_type, parser_opts) do
-    candidate = candidate(file, parser_opts)
-    accepted? = ImportCandidates.importable?(file, library_type)
-    needs_identity? = tv?(download) and not episode_identified?(candidate.parsed)
+  defp identify(candidate, download, library_type, source_names) do
+    accepted? = ImportCandidates.importable?(candidate, library_type)
+    needs_identity? = needs_episode_identity?(candidate, download)
 
     cond do
       accepted? and not needs_identity? ->
         [candidate]
 
-      not accepted? and String.downcase(Path.extname(file.name)) in @sidecar_extensions ->
+      not accepted? and sidecar?(candidate) ->
         []
 
       true ->
-        probe(candidate, download, accepted?, needs_identity?)
+        probe(candidate, download, accepted?, needs_identity?, source_names[candidate.path])
     end
   end
 
@@ -88,17 +95,20 @@ defmodule Mydia.Jobs.MediaImport.Identification do
     }
   end
 
-  defp probe(candidate, download, accepted?, needs_identity?) do
+  defp probe(candidate, download, accepted?, needs_identity?, name_hint) do
     case ContentProbe.inspect_file(candidate.path) do
       {:ok, %ContentProbeResult{video?: true, extension: ext} = probe} when is_binary(ext) ->
         candidate = import_extension(candidate, ext, accepted?)
-        [identify_content(candidate, probe, download, accepted?, needs_identity?)]
+        [identify_content(candidate, probe, download, accepted?, needs_identity?, name_hint)]
 
       {:ok, %ContentProbeResult{video?: true}} ->
         [unresolved(candidate)]
 
       {:ok, _non_video} ->
         []
+
+      {:error, _reason} when name_hint == :conflict ->
+        [unresolved(candidate)]
 
       {:error, _reason} when accepted? ->
         # Preserve the established filename path if probing is unavailable. It
@@ -118,13 +128,13 @@ defmodule Mydia.Jobs.MediaImport.Identification do
   defp import_extension(candidate, _extension, true), do: candidate
   defp import_extension(candidate, extension, false), do: with_extension(candidate, extension)
 
-  defp identify_content(candidate, probe, download, _accepted?, true),
-    do: identify_episode(candidate, probe, download)
+  defp identify_content(candidate, probe, download, _accepted?, true, name_hint),
+    do: identify_episode(candidate, probe, download, name_hint)
 
-  defp identify_content(candidate, probe, download, false, false),
+  defp identify_content(candidate, probe, download, false, false, _name_hint),
     do: validate_recovered_movie(candidate, probe, download)
 
-  defp identify_content(candidate, _probe, _download, true, false), do: candidate
+  defp identify_content(candidate, _probe, _download, true, false, _name_hint), do: candidate
 
   defp with_extension(candidate, extension) do
     # An unknown suffix may be part of the release name or distinguish two
@@ -133,17 +143,42 @@ defmodule Mydia.Jobs.MediaImport.Identification do
     %{candidate | import_name: candidate.name <> extension}
   end
 
-  defp identify_episode(candidate, probe, download) do
+  defp identify_episode(candidate, probe, download, name_hint) do
     embedded = ReleaseParser.parse(probe.title || "")
 
-    with false <- identity_conflict?(probe, embedded, download),
-         {:ok, season, episode} <- episode_number(probe, embedded) do
-      apply_episode(candidate, download, season, episode)
+    if identity_conflict?(probe, embedded, download) do
+      unresolved(candidate)
     else
-      :absent -> download_fallback(candidate, download)
+      case episode_number(probe, embedded) do
+        {:ok, season, episode} -> apply_episode(candidate, download, season, episode)
+        result -> source_episode(candidate, probe, embedded, download, name_hint, result)
+      end
+    end
+  end
+
+  # An NZB subject is usable only after the file has proved to be video. It
+  # fills missing episode identity, never replaces a complete embedded identity
+  # or contradicts partial tags or the existing source filename.
+  defp source_episode(candidate, probe, embedded, download, name_hint, result)
+       when is_binary(name_hint) do
+    hinted = ReleaseParser.parse(name_hint)
+
+    with false <- identity_conflict?(probe, hinted, download),
+         {:ok, season, episode} <- episode_number(probe, hinted),
+         true <- compatible_filename?(embedded, season, episode) do
+      identified = apply_episode(candidate, download, season, episode)
+      if identified.unresolved?, do: identified, else: %{identified | identity: :source}
+    else
+      :absent when result == :absent -> download_fallback(candidate, download)
       _ -> unresolved(candidate)
     end
   end
+
+  defp source_episode(candidate, _probe, _embedded, download, nil, :absent),
+    do: download_fallback(candidate, download)
+
+  defp source_episode(candidate, _probe, _embedded, _download, _name_hint, _result),
+    do: unresolved(candidate)
 
   defp identity_conflict?(probe, embedded, download),
     do:
@@ -203,7 +238,12 @@ defmodule Mydia.Jobs.MediaImport.Identification do
   defp movie_title_conflict?(%{year: year, title: title}, item)
        when is_integer(year) and is_binary(title) and title != "" do
     titles = [item.title | TargetContext.alt_titles(item)]
-    not title_matches?(title, titles) or (is_integer(item.year) and item.year != year)
+
+    cond do
+      is_integer(item.year) and item.year != year -> true
+      title_matches?(title, titles) -> false
+      true -> not MovieIdentity.confirmed_translation?(item, title, year)
+    end
   end
 
   defp movie_title_conflict?(_embedded, _item), do: false
@@ -269,6 +309,13 @@ defmodule Mydia.Jobs.MediaImport.Identification do
   end
 
   defp unresolved(candidate), do: %{candidate | unresolved?: true}
+
+  defp sidecar?(candidate),
+    do: String.downcase(Path.extname(candidate.name)) in @sidecar_extensions
+
+  defp needs_episode_identity?(candidate, download),
+    do: tv?(download) and not episode_identified?(candidate.parsed)
+
   defp tv?(%{media_item: %{type: "tv_show"}}), do: true
   defp tv?(_), do: false
 

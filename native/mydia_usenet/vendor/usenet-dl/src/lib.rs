@@ -68,6 +68,8 @@ pub mod error;
 pub mod extraction;
 /// Folder watching for automatic NZB import
 pub mod folder_watcher;
+/// Explicit, safe filename hints retained in NZB subjects
+pub mod nzb_filename;
 /// PAR2 parity handling
 pub mod parity;
 /// Post-processing pipeline

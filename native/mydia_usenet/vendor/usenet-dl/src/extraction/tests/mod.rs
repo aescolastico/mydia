@@ -206,16 +206,18 @@ fn test_detect_rar_files_with_rar() {
 }
 
 #[test]
-fn test_detect_rar_files_with_r00() {
+fn test_detect_rar_files_with_only_r00_reports_missing_primary() {
     let temp_dir = tempfile::tempdir().unwrap();
 
     // Create a fake .r00 file
     let r00_path = temp_dir.path().join("test.r00");
     std::fs::write(&r00_path, b"fake r00").unwrap();
 
-    let result = RarExtractor::detect_rar_files(temp_dir.path()).unwrap();
-    assert_eq!(result.len(), 1);
-    assert_eq!(result[0], r00_path);
+    assert!(matches!(
+        RarExtractor::detect_rar_files(temp_dir.path()),
+        Err(Error::PostProcess(PostProcessError::ExtractionFailed { archive, reason }))
+            if archive == r00_path && reason.contains("first RAR volume is missing")
+    ));
 }
 
 #[test]
@@ -239,6 +241,7 @@ fn test_detect_rar_files_multiple_archives() {
     // Create multiple RAR files
     std::fs::write(temp_dir.path().join("archive1.rar"), b"rar1").unwrap();
     std::fs::write(temp_dir.path().join("archive2.rar"), b"rar2").unwrap();
+    std::fs::write(temp_dir.path().join("split.rar"), b"rar").unwrap();
     std::fs::write(temp_dir.path().join("split.r00"), b"r00").unwrap();
 
     let result = RarExtractor::detect_rar_files(temp_dir.path()).unwrap();
@@ -1134,15 +1137,57 @@ fn detect_rar_files_nonexistent_directory_returns_error() {
 }
 
 #[test]
-fn detect_rar_files_ignores_r01_extension() {
+fn detect_rar_files_reports_missing_first_old_style_volume() {
     let temp_dir = TempDir::new().unwrap();
-    // .r01 is NOT detected (only .rar and .r00 are main archives)
+    // Missing .rar must not be treated as a successfully processed empty set.
     std::fs::write(temp_dir.path().join("part.r01"), b"data").unwrap();
-    let result = RarExtractor::detect_rar_files(temp_dir.path()).unwrap();
-    assert!(
-        result.is_empty(),
-        ".r01 should not be detected as a main archive"
-    );
+    assert!(RarExtractor::detect_rar_files(temp_dir.path()).is_err());
+}
+
+#[test]
+fn detect_rar_files_selects_one_primary_for_each_multipart_naming_style() {
+    let dir = TempDir::new().unwrap();
+    for name in [
+        "a.part001.rar",
+        "a.part002.rar",
+        "a.part003.rar",
+        "b.part01.rar",
+        "b.part02.rar",
+        "c.part1.rar",
+        "c.part2.rar",
+        "d.rar",
+        "d.r00",
+        "d.r01",
+        "e.PART01.RAR",
+        "e.PART02.RAR",
+    ] {
+        std::fs::write(dir.path().join(name), b"RAR volume placeholder").unwrap();
+    }
+    let mut selected = RarExtractor::detect_rar_files(dir.path()).unwrap();
+    selected.sort();
+    let expected: Vec<PathBuf> = [
+        "a.part001.rar",
+        "b.part01.rar",
+        "c.part1.rar",
+        "d.rar",
+        "e.PART01.RAR",
+    ]
+    .into_iter()
+    .map(|name| dir.path().join(name))
+    .collect();
+    assert_eq!(selected, expected);
+}
+
+#[test]
+fn detect_rar_files_does_not_hide_incomplete_set_beside_a_complete_set() {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("complete.rar"), b"RAR").unwrap();
+    std::fs::write(dir.path().join("missing.part002.rar"), b"RAR continuation").unwrap();
+    assert!(matches!(
+        RarExtractor::detect_rar_files(dir.path()),
+        Err(Error::PostProcess(PostProcessError::ExtractionFailed { reason, .. }))
+            if reason.contains("first RAR volume is missing")
+    ));
 }
 
 // ===========================================================================

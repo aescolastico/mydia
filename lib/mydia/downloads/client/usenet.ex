@@ -2,7 +2,7 @@ defmodule Mydia.Downloads.Client.Usenet do
   @moduledoc "Adapter for Mydia's private native NZB engine."
   @behaviour Mydia.Downloads.Client
   alias Mydia.Downloads.Client.Error
-  alias Mydia.Downloads.Structs.{DownloadStatus, ClientInfo}
+  alias Mydia.Downloads.Structs.{Acquisition, DownloadStatus, ClientInfo, FileHints}
   @impl true
   def supported_protocols, do: [:nzb]
   @impl true
@@ -58,6 +58,32 @@ defmodule Mydia.Downloads.Client.Usenet do
     with {:ok, body} <- request(config, :get, path(id)), do: {:ok, decode(body)}
   end
 
+  @doc "Fetches original filename hints without changing the engine's source paths."
+  def file_hints(config, id) do
+    with {:ok, body} <-
+           request(config, :get, path(id) <> "/files",
+             receive_timeout: 3_000,
+             connect_options: [timeout: 1_000],
+             redirect: false
+           ) do
+      FileHints.from_response(body)
+    end
+  end
+
+  @doc "Looks up a native acquisition by its exact Mydia workspace owner."
+  def acquisition_for_owner(config, owner) do
+    path = "/owners/" <> URI.encode(to_string(owner), &URI.char_unreserved?/1)
+
+    with {:ok, body} <-
+           request(config, :get, path,
+             receive_timeout: 3_000,
+             connect_options: [timeout: 1_000],
+             redirect: false
+           ) do
+      Acquisition.from_response(body)
+    end
+  end
+
   @impl true
   def list_torrents(config, _opts \\ []) do
     with {:ok, body} when is_list(body) <- request(config, :get, "/downloads"),
@@ -92,7 +118,8 @@ defmodule Mydia.Downloads.Client.Usenet do
         receive_timeout: 30_000,
         connect_options: [timeout: 3_000],
         retry: false
-      ] ++ opts
+      ]
+      |> Keyword.merge(opts)
 
     case Req.request(options) do
       {:ok, %{status: status, body: body}} when status in 200..299 ->

@@ -35,7 +35,7 @@ defmodule Mydia.Jobs.MovieSearch do
 
   alias Mydia.{Repo, Media, Indexers, Downloads, Events, Search}
   alias Mydia.Accounts.Scope
-  alias Mydia.Downloads.{Blacklists, Download}
+  alias Mydia.Downloads.{Download, FailureRecovery}
   alias Mydia.Indexers.{RankingOptions, ReleaseIdentity}
   alias Mydia.Indexers.GrabDelay
   alias Mydia.Jobs.SearchDeferral
@@ -997,13 +997,6 @@ defmodule Mydia.Jobs.MovieSearch do
     Map.new(map, fn {k, v} -> {to_string(k), v} end)
   end
 
-  # Drops results matching an active `(indexer, guid)` row in the
-  # release_blacklist table (#123). The "filter, don't rank" convention
-  # keeps this distinct from `ReleaseRanker`. See `Mydia.Downloads.Blacklists`
-  # for the batched implementation that issues one DB query regardless of
-  # result count.
-  defp reject_blacklisted(results, ctx) do
-    movie_id = Keyword.get(ctx, :movie) && Keyword.get(ctx, :movie).id
-    Blacklists.reject_blacklisted(results, movie_id: movie_id)
-  end
+  # Filter release bans and retained failed attempts before ranking.
+  defp reject_blacklisted(results, ctx), do: FailureRecovery.reject_unavailable(results, ctx)
 end

@@ -7,26 +7,15 @@ use crate::utils::extract_filename_from_response;
 
 use super::UsenetDownloader;
 
-/// SQLite has a limit of ~999 variables per query. With 6 columns per article,
-/// we can insert at most 166 articles per batch (166 * 6 = 996 < 999).
-const SQLITE_BATCH_SIZE: usize = 166;
-
 /// Parse a filename from an NZB subject line.
 ///
 /// Usenet subjects typically contain the filename in quotes, e.g.:
 /// `Some.Movie.2024 [01/50] - "Some.Movie.2024.part01.rar" yEnc (1/100)`
 ///
-/// Falls back to `file_{index}` if no quoted filename is found, but we return
-/// just the parsed portion here — the caller provides a fallback index.
+/// Retains a deterministic opaque name when the subject has no reliable hint.
 fn parse_filename_from_subject(subject: &str) -> String {
-    // Look for the first quoted string in the subject
-    if let Some(start) = subject.find('"')
-        && let Some(end) = subject[start + 1..].find('"')
-    {
-        let filename = &subject[start + 1..start + 1 + end];
-        if !filename.is_empty() {
-            return filename.to_string();
-        }
+    if let Some(filename) = crate::nzb_filename::filename_hint(subject) {
+        return filename;
     }
     // Fallback: use a hash of the subject to create a unique name
     use std::hash::{Hash, Hasher};
@@ -114,23 +103,27 @@ impl UsenetDownloader {
         // Merge NZB password with provided password (provided takes priority)
         let final_password = options.password.clone().or(nzb_password);
 
-        // Create and insert download record
-        let download_id = self
-            .create_download_record(
-                name,
-                &nzb,
-                nzb_meta_name,
-                nzb_hash,
-                job_name,
-                &options,
-                destination,
-                post_process,
-            )
-            .await?;
+        // Persist the whole acquisition together. A late batch/password failure
+        // or a cancelled future must not leave a queued owner with partial data.
+        // SQLx rolls back an uncommitted transaction when it is dropped.
+        let mut transaction = self.db.pool().begin().await?;
+        let download_id = Self::create_download_record(
+            &mut transaction,
+            name,
+            &nzb,
+            nzb_meta_name,
+            nzb_hash,
+            job_name,
+            &options,
+            destination,
+            post_process,
+        )
+        .await?;
 
         // Insert all articles and cache password
-        self.insert_articles_and_password(&nzb, download_id, final_password)
+        Self::insert_articles_and_password(&mut transaction, &nzb, download_id, final_password)
             .await?;
+        transaction.commit().await?;
 
         // Emit events, trigger webhooks, and add to queue
         self.finalize_nzb_addition(download_id, name, &options)
@@ -249,7 +242,7 @@ impl UsenetDownloader {
     /// Create download record and insert into database
     #[allow(clippy::too_many_arguments)]
     async fn create_download_record(
-        &self,
+        conn: &mut sqlx::SqliteConnection,
         name: &str,
         nzb: &nntp_rs::Nzb,
         nzb_meta_name: Option<String>,
@@ -273,14 +266,17 @@ impl UsenetDownloader {
             size_bytes: nzb.total_bytes() as i64,
         };
 
-        self.db
-            .insert_download_with_workspace(&new_download, options.workspace_path.as_deref())
-            .await
+        db::Database::insert_download_with_workspace_on(
+            conn,
+            &new_download,
+            options.workspace_path.as_deref(),
+        )
+        .await
     }
 
     /// Insert all download files, articles (segments), and cache password if provided
     async fn insert_articles_and_password(
-        &self,
+        conn: &mut sqlx::SqliteConnection,
         nzb: &nntp_rs::Nzb,
         download_id: DownloadId,
         password: Option<String>,
@@ -301,7 +297,7 @@ impl UsenetDownloader {
                 }
             })
             .collect();
-        self.db.insert_files_batch(&download_files).await?;
+        db::Database::insert_files_batch_on(conn, &download_files).await?;
 
         // Insert all articles (segments) for resume support (batch insert for performance)
         let articles: Vec<db::NewArticle> = nzb
@@ -318,13 +314,11 @@ impl UsenetDownloader {
                 })
             })
             .collect();
-        for chunk in articles.chunks(SQLITE_BATCH_SIZE) {
-            self.db.insert_articles_batch(chunk).await?;
-        }
+        db::Database::insert_articles_batch_on(conn, &articles).await?;
 
         // Cache password if provided
         if let Some(password) = password {
-            self.db.set_correct_password(download_id, &password).await?;
+            db::Database::set_correct_password_on(conn, download_id, &password).await?;
         }
 
         Ok(())

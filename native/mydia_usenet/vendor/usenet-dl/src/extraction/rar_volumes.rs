@@ -1,60 +1,97 @@
 //! RAR volume naming conventions and first-volume detection.
 //!
-//! DirectUnpack only attempts extraction from the first RAR volume, since `unrar`
-//! and other extractors automatically process subsequent volumes from there.
+//! All extraction paths begin with the first RAR volume. The extractor follows
+//! subsequent volumes itself; opening those again can report a false CRC error.
+
+use crate::error::{Error, PostProcessError, Result};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 /// Check if a filename is the first volume of a RAR archive set.
 ///
 /// Recognizes these naming conventions:
 /// - `archive.rar` (single file or first volume of old-style naming)
 /// - `archive.part01.rar`, `archive.part001.rar` (new-style multi-volume)
-/// - `archive.r00` (old-style split: .r00, .r01, ... but .rar is the first)
+/// Old-style `.r00`, `.r01`, ... are continuations; `.rar` is their first volume.
 ///
 /// Returns `false` for non-first volumes like `.r01`, `.part02.rar`, etc.
 pub(crate) fn is_first_rar_volume(filename: &str) -> bool {
-    let lower = filename.to_lowercase();
-
-    // New-style: .part01.rar, .part001.rar, .part0001.rar
-    if lower.ends_with(".rar") {
-        // Check for .partNNN.rar pattern
-        if let Some(stem) = lower.strip_suffix(".rar")
-            && let Some(part_idx) = stem.rfind(".part")
-        {
-            let num_str = &stem[part_idx + 5..]; // after ".part"
-            if !num_str.is_empty() && num_str.chars().all(|c| c.is_ascii_digit()) {
-                // It's a .partNNN.rar file — first volume has part number 1 or 01 or 001
-                let num: u32 = num_str.parse().unwrap_or(0);
-                return num == 1;
-            }
-        }
-        // Plain .rar with no .partNNN — this IS the first volume
-        return true;
-    }
-
-    // Old-style: .r00 is NOT the first volume — .rar is.
-    // So .r00, .r01, etc. are never first volumes.
-    false
+    volume(filename).is_some_and(|(_, first)| first)
 }
 
 /// Check if a filename is any part of a RAR archive (first or subsequent volume).
-#[allow(dead_code)]
 pub(crate) fn is_rar_file(filename: &str) -> bool {
-    let lower = filename.to_lowercase();
+    volume(filename).is_some()
+}
 
-    // .rar, .partNNN.rar
-    if lower.ends_with(".rar") {
-        return true;
+fn volume(filename: &str) -> Option<(String, bool)> {
+    let lower = filename.to_ascii_lowercase();
+
+    if let Some(stem) = lower.strip_suffix(".rar") {
+        if let Some((base, number)) = stem.rsplit_once(".part")
+            && !number.is_empty()
+            && number.bytes().all(|c| c.is_ascii_digit())
+        {
+            return Some((
+                format!("part:{base}"),
+                number.trim_start_matches('0') == "1",
+            ));
+        }
+        return Some((format!("old:{stem}"), true));
     }
 
-    // Old-style split: .r00, .r01, .r02, ...
-    if lower.len() >= 4 {
-        let ext = &lower[lower.len() - 4..];
-        if ext.starts_with(".r") && ext[2..].chars().all(|c| c.is_ascii_digit()) {
-            return true;
+    if let Some((stem, extension)) = lower.rsplit_once('.')
+        && extension.len() == 3
+        && extension.starts_with('r')
+        && extension.as_bytes()[1..].iter().all(u8::is_ascii_digit)
+    {
+        return Some((format!("old:{stem}"), false));
+    }
+
+    None
+}
+
+struct ArchiveSet {
+    member: PathBuf,
+    first: Option<PathBuf>,
+}
+
+/// Select each RAR set once, and fail if a continuation has no first volume.
+/// Keeping incomplete sets visible prevents successful siblings from hiding them.
+pub(crate) fn select_archives(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let mut sets: BTreeMap<(PathBuf, String), ArchiveSet> = BTreeMap::new();
+
+    for path in paths {
+        let Some((name, first)) = path.file_name().and_then(|n| n.to_str()).and_then(volume) else {
+            continue;
+        };
+        let key = (path.parent().unwrap_or(Path::new("")).to_path_buf(), name);
+        let set = sets.entry(key).or_insert_with(|| ArchiveSet {
+            member: path.clone(),
+            first: None,
+        });
+
+        if first && set.first.replace(path.clone()).is_some() {
+            return Err(archive_error(
+                path,
+                "multiple first volumes for the same RAR archive set",
+            ));
         }
     }
 
-    false
+    sets.into_values()
+        .map(|set| {
+            set.first
+                .ok_or_else(|| archive_error(&set.member, "first RAR volume is missing"))
+        })
+        .collect()
+}
+
+fn archive_error(path: &Path, reason: &str) -> Error {
+    Error::PostProcess(PostProcessError::ExtractionFailed {
+        archive: path.to_path_buf(),
+        reason: reason.to_string(),
+    })
 }
 
 /// Check if a filename is a PAR2 file.

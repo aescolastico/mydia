@@ -1,6 +1,39 @@
 use super::*;
 
 #[tokio::test]
+async fn nzb_ingestion_preserves_explicit_bracketed_episode_filename() {
+    let (downloader, _temp_dir) = create_test_downloader().await;
+    let content = SAMPLE_NZB.replace(
+        "test.file.rar [1/2]",
+        "[01/04] [Our.Living.World.S01E01.2160p.mkv] &quot;&quot; yEnc (1/2)",
+    );
+    let id = downloader
+        .add_nzb_content(content.as_bytes(), "test", DownloadOptions::default())
+        .await
+        .unwrap();
+    let files = downloader.db.get_download_files(id).await.unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].filename, "Our.Living.World.S01E01.2160p.mkv");
+    assert!(files[0].subject.as_deref().unwrap().contains("S01E01"));
+}
+
+#[tokio::test]
+async fn nzb_ingestion_keeps_ambiguous_subjects_opaque() {
+    let (downloader, _temp_dir) = create_test_downloader().await;
+    let content = SAMPLE_NZB.replace(
+        "test.file.rar [1/2]",
+        "[Show.S01E01.mkv] [Show.S01E02.mkv] &quot;&quot; yEnc (1/2)",
+    );
+    let id = downloader
+        .add_nzb_content(content.as_bytes(), "test", DownloadOptions::default())
+        .await
+        .unwrap();
+    let files = downloader.db.get_download_files(id).await.unwrap();
+    assert_eq!(files.len(), 1);
+    assert!(files[0].filename.starts_with("file_"));
+}
+
+#[tokio::test]
 async fn test_add_nzb_content_basic() {
     let (downloader, _temp_dir) = create_test_downloader().await;
 

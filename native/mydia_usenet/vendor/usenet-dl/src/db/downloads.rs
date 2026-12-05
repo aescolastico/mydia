@@ -65,6 +65,17 @@ impl Database {
         workspace: Option<&std::path::Path>,
     ) -> Result<DownloadId> {
         let mut transaction = self.pool.begin().await?;
+        let id =
+            Self::insert_download_with_workspace_on(&mut transaction, download, workspace).await?;
+        transaction.commit().await?;
+        Ok(id)
+    }
+
+    pub(crate) async fn insert_download_with_workspace_on(
+        conn: &mut sqlx::SqliteConnection,
+        download: &NewDownload,
+        workspace: Option<&std::path::Path>,
+    ) -> Result<DownloadId> {
         let now = chrono::Utc::now().timestamp();
 
         let result = sqlx::query(
@@ -92,7 +103,7 @@ impl Database {
         .bind(download.size_bytes)
         .bind(0i64) // downloaded_bytes
         .bind(now)
-        .execute(&mut *transaction)
+        .execute(&mut *conn)
         .await
         .map_err(|e| {
             Error::Database(DatabaseError::QueryFailed(format!(
@@ -106,10 +117,9 @@ impl Database {
             sqlx::query("INSERT INTO download_workspaces (download_id, path) VALUES (?, ?)")
                 .bind(id.0)
                 .bind(path.to_string_lossy().as_ref())
-                .execute(&mut *transaction)
+                .execute(&mut *conn)
                 .await?;
         }
-        transaction.commit().await?;
         Ok(id)
     }
 

@@ -120,3 +120,106 @@ async fn only_an_explicit_matching_failed_job_can_be_replaced_and_its_files_surv
         host.engine.shutdown().await.unwrap();
     }
 }
+
+#[tokio::test]
+async fn historical_file_hints_preserve_owned_source_paths_and_hide_raw_subjects() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = host(dir.path()).await;
+    let mut request = input(OWNER, None);
+    request.nzb = NZB.replace(
+        "\"clip.mkv\" yEnc",
+        "[Our.Living.World.S01E02.2160p.mkv] - \"\" yEnc",
+    );
+    let Json(added) = add(State(host.clone()), request).await.unwrap();
+    let id = DownloadId(added["id"].as_str().unwrap().parse().unwrap());
+    host.engine
+        .db
+        .rename_download_file(id, 0, "file_opaque")
+        .await
+        .unwrap();
+    let source = host.download_root.join(OWNER).join("payload/file_opaque");
+    std::fs::create_dir_all(source.parent().unwrap()).unwrap();
+    std::fs::write(&source, b"retained payload").unwrap();
+
+    let Json(manifest) = api_files::list(State(host.clone()), Path(id.0))
+        .await
+        .unwrap();
+    assert_eq!(
+        manifest["workspace_path"],
+        json!(host.download_root.join(OWNER))
+    );
+    assert_eq!(
+        manifest["files"],
+        json!([{
+            "path": source,
+            "name_hint": "Our.Living.World.S01E02.2160p.mkv"
+        }])
+    );
+    assert!(!manifest.to_string().contains("subject"));
+    assert_eq!(std::fs::read(&source).unwrap(), b"retained payload");
+
+    host.engine
+        .db
+        .rename_download_file(id, 0, "../outside")
+        .await
+        .unwrap();
+    let Json(manifest) = api_files::list(State(host.clone()), Path(id.0))
+        .await
+        .unwrap();
+    assert_eq!(manifest["files"], json!([]));
+    host.engine.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn file_hints_never_invent_ownership_for_legacy_jobs() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = host(dir.path()).await;
+    let id = host
+        .engine
+        .add_nzb_content(NZB.as_bytes(), "legacy", DownloadOptions::default())
+        .await
+        .unwrap();
+    host.engine
+        .db
+        .rename_download_file(id, 0, "file_opaque")
+        .await
+        .unwrap();
+    let Json(manifest) = api_files::list(State(host.clone()), Path(id.0))
+        .await
+        .unwrap();
+    assert_eq!(manifest, json!({"workspace_path": null, "files": []}));
+    let (status, _) = api_files::list(State(host.clone()), Path(id.0 + 1))
+        .await
+        .unwrap_err();
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    host.engine.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn acquisition_lookup_distinguishes_absence_from_an_accepted_owned_job() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = host(dir.path()).await;
+    let Json(absent) = api_ownership::lookup(State(host.clone()), Path(OWNER.into()))
+        .await
+        .unwrap();
+    assert_eq!(
+        absent,
+        json!({"id": null, "state": null, "workspace_path": null})
+    );
+
+    let Json(added) = add(State(host.clone()), input(OWNER, None)).await.unwrap();
+    let Json(found) = api_ownership::lookup(State(host.clone()), Path(OWNER.into()))
+        .await
+        .unwrap();
+    assert_eq!(found["id"], added["id"]);
+    assert_eq!(found["state"], "queued");
+    assert_eq!(
+        found["workspace_path"],
+        json!(host.download_root.join(OWNER))
+    );
+    let (status, _) = api_ownership::lookup(State(host.clone()), Path("../escape".into()))
+        .await
+        .unwrap_err();
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    host.engine.shutdown().await.unwrap();
+}

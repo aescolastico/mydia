@@ -5,6 +5,7 @@
 
 mod password_list;
 mod rar;
+pub(crate) mod rar_volumes;
 mod sevenz;
 mod shared;
 mod zip;

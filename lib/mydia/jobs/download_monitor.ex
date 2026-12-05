@@ -215,6 +215,8 @@ defmodule Mydia.Jobs.DownloadMonitor do
       with_download(grab, :stale_grab, [], &handle_stale_grab/1)
     end)
 
+    Mydia.Downloads.FailureRecovery.reconcile(now)
+
     # Track progress / flag stalled downloads. Grace minutes are read from each
     # download's configured client (DB or runtime config) — cached per poll.
     grace_map = Settings.download_client_grace_map()

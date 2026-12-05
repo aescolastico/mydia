@@ -16,6 +16,8 @@ use tokio::sync::{Mutex, RwLock};
 use usenet_dl::{DownloadId, DownloadOptions, Event, Status, UsenetDownloader};
 
 mod api_error;
+mod api_files;
+mod api_ownership;
 use api_error::{ApiResult, failure, invalid_input};
 
 #[cfg(test)]
@@ -107,6 +109,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route("/downloads", get(list).post(add))
         .route("/downloads/:id", get(status).delete(remove))
+        .route("/downloads/:id/files", get(api_files::list))
+        .route("/owners/:id", get(api_ownership::lookup))
         .route("/downloads/:id/pause", post(pause))
         .route("/downloads/:id/resume", post(resume))
         .layer(DefaultBodyLimit::max(32 * 1024 * 1024))

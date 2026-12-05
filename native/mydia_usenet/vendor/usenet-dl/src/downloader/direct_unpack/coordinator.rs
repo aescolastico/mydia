@@ -17,8 +17,8 @@ use crate::db::Database;
 use crate::extraction::PasswordList;
 use crate::types::{DownloadId, Event};
 
-use super::rar_detection::{is_first_rar_volume, is_par2_file};
 use super::rename::DirectRenameState;
+use crate::extraction::rar_volumes::{is_first_rar_volume, is_par2_file};
 
 /// DirectUnpack state values stored in the `downloads.direct_unpack_state` column.
 pub(crate) mod state {

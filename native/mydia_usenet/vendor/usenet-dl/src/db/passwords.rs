@@ -16,6 +16,15 @@ impl Database {
         download_id: DownloadId,
         password: &str,
     ) -> Result<()> {
+        let mut conn = self.pool.acquire().await?;
+        Self::set_correct_password_on(&mut conn, download_id, password).await
+    }
+
+    pub(crate) async fn set_correct_password_on(
+        conn: &mut sqlx::SqliteConnection,
+        download_id: DownloadId,
+        password: &str,
+    ) -> Result<()> {
         sqlx::query(
             r#"
             INSERT INTO passwords (download_id, correct_password)
@@ -25,7 +34,7 @@ impl Database {
         )
         .bind(download_id)
         .bind(password)
-        .execute(&self.pool)
+        .execute(conn)
         .await
         .map_err(|e| {
             Error::Database(DatabaseError::QueryFailed(format!(

@@ -55,7 +55,7 @@ defmodule Mydia.Jobs.TVShowSearch do
 
   alias Mydia.{Repo, Media, Indexers, Downloads, Events, Search}
   alias Mydia.Accounts.Scope
-  alias Mydia.Downloads.{Blacklists, Download, Queue}
+  alias Mydia.Downloads.{Download, FailureRecovery, Queue}
   alias Mydia.Indexers.{RankingOptions, ReleaseIdentity}
   alias Mydia.Indexers.QualityProfileResolver
   alias Mydia.Indexers.GrabDelay
@@ -1453,14 +1453,8 @@ defmodule Mydia.Jobs.TVShowSearch do
     process_ranked_episode_results(episode, candidates, args, query, opts)
   end
 
-  # Drops results matching an active `(indexer, guid)` row in the
-  # release_blacklist table. Logs each rejection at :info with the
-  # identifying pair so operators can debug why a result vanished.
-  defp reject_blacklisted(results, ctx) do
-    episode_id = Keyword.get(ctx, :episode) && Keyword.get(ctx, :episode).id
-    media_item_id = Keyword.get(ctx, :media_item) && Keyword.get(ctx, :media_item).id
-    Blacklists.reject_blacklisted(results, episode_id: episode_id, media_item_id: media_item_id)
-  end
+  # Filter release bans and retained failed attempts before ranking.
+  defp reject_blacklisted(results, ctx), do: FailureRecovery.reject_unavailable(results, ctx)
 
   # See perform_episode_search/3's doc comment for what `opts` carries.
   defp process_ranked_episode_results(episode, results, args, query, opts) do

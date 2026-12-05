@@ -168,6 +168,33 @@ pub fn is_archive(path: &Path, archive_extensions: &[String]) -> bool {
     }
 }
 
+fn nested_archives(paths: &[PathBuf], archive_extensions: &[String]) -> Result<Vec<PathBuf>> {
+    let rar_enabled = archive_extensions
+        .iter()
+        .any(|extension| super::rar_volumes::is_rar_file(&format!("archive.{extension}")));
+    let rar_archives = if rar_enabled {
+        super::rar_volumes::select_archives(paths)?
+    } else {
+        Vec::new()
+    };
+
+    Ok(paths
+        .iter()
+        .filter(|path| {
+            let rar = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(super::rar_volumes::is_rar_file);
+            if rar {
+                rar_archives.contains(path)
+            } else {
+                is_archive(path, archive_extensions)
+            }
+        })
+        .cloned()
+        .collect())
+}
+
 /// Extract archives recursively to handle nested archives
 ///
 /// This function extracts an archive and then recursively extracts any archives
@@ -256,57 +283,56 @@ pub fn extract_recursive<'a>(
         // Start with the files we just extracted
         let mut all_files = extracted.clone();
 
-        // Check each extracted file to see if it's an archive
-        for file in &extracted {
-            if is_archive(file, &config.archive_extensions) {
-                info!(
-                    download_id = download_id.0,
-                    ?file,
-                    current_depth,
-                    "found nested archive, extracting recursively"
-                );
+        // A multipart RAR is one nested archive, not one archive per volume.
+        let archives = nested_archives(&extracted, &config.archive_extensions)?;
+        for file in &archives {
+            info!(
+                download_id = download_id.0,
+                ?file,
+                current_depth,
+                "found nested archive, extracting recursively"
+            );
 
-                // Create a unique subdirectory for nested extraction to avoid conflicts
-                let nested_dest = dest_path.join(format!(
-                    "nested_{}_{}",
-                    file.file_stem()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("archive"),
-                    current_depth + 1
-                ));
+            // Create a unique subdirectory for nested extraction to avoid conflicts
+            let nested_dest = dest_path.join(format!(
+                "nested_{}_{}",
+                file.file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("archive"),
+                current_depth + 1
+            ));
 
-                // Recursively extract the nested archive
-                match extract_recursive(
-                    download_id,
-                    file,
-                    &nested_dest,
-                    passwords,
-                    db,
-                    config,
-                    current_depth + 1,
-                )
-                .await
-                {
-                    Ok(nested_files) => {
-                        info!(
-                            download_id = download_id.0,
-                            ?file,
-                            nested_count = nested_files.len(),
-                            "successfully extracted {} files from nested archive",
-                            nested_files.len()
-                        );
-                        all_files.extend(nested_files);
-                    }
-                    Err(e) => {
-                        // A partially extracted set is not a successful download.
-                        warn!(
-                            download_id = download_id.0,
-                            ?file,
-                            error = %e,
-                            "failed to extract nested archive"
-                        );
-                        return Err(e);
-                    }
+            // Recursively extract the nested archive
+            match extract_recursive(
+                download_id,
+                file,
+                &nested_dest,
+                passwords,
+                db,
+                config,
+                current_depth + 1,
+            )
+            .await
+            {
+                Ok(nested_files) => {
+                    info!(
+                        download_id = download_id.0,
+                        ?file,
+                        nested_count = nested_files.len(),
+                        "successfully extracted {} files from nested archive",
+                        nested_files.len()
+                    );
+                    all_files.extend(nested_files);
+                }
+                Err(e) => {
+                    // A partially extracted set is not a successful download.
+                    warn!(
+                        download_id = download_id.0,
+                        ?file,
+                        error = %e,
+                        "failed to extract nested archive"
+                    );
+                    return Err(e);
                 }
             }
         }
@@ -323,4 +349,42 @@ pub fn extract_recursive<'a>(
 
         Ok(all_files)
     })
+}
+
+#[cfg(test)]
+mod volume_tests {
+    use super::nested_archives;
+    use std::path::PathBuf;
+
+    #[test]
+    fn nested_multipart_archives_are_dispatched_once_per_set() {
+        let paths: Vec<PathBuf> = [
+            "outer/a.part002.rar",
+            "outer/a.part001.rar",
+            "outer/b.r00",
+            "outer/b.rar",
+            "outer/c.zip",
+            "outer/video.mkv",
+        ]
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+        let selected = nested_archives(&paths, &["rar".into(), "zip".into()]);
+        assert!(selected.is_ok());
+        assert_eq!(
+            selected.ok(),
+            Some(vec![
+                PathBuf::from("outer/a.part001.rar"),
+                PathBuf::from("outer/b.rar"),
+                PathBuf::from("outer/c.zip"),
+            ])
+        );
+    }
+
+    #[test]
+    fn nested_missing_primary_volume_is_not_silently_skipped() {
+        let paths = vec![PathBuf::from("outer/a.part002.rar")];
+        assert!(nested_archives(&paths, &["rar".into()]).is_err());
+        assert!(nested_archives(&paths, &["zip".into()]).is_ok_and(|files| files.is_empty()));
+    }
 }

@@ -13,6 +13,9 @@ defmodule Mydia.Downloads.TorrentFetch do
   alias Mydia.Indexers
   require Logger
 
+  @fetch_timeout_ms 120_000
+  @request_options [retry: false, receive_timeout: 30_000, connect_options: [timeout: 5_000]]
+
   # Automatic grabs only: the search jobs pass `enforce_blacklist: true`, and a
   # release the operator picks by hand is an explicit override. An indexer that
   # links to a landing page reveals its torrent only once the link resolves, so
@@ -71,7 +74,7 @@ defmodule Mydia.Downloads.TorrentFetch do
         # For HTTP(S) URLs, download the torrent file content
         # This avoids redirect issues that download clients can't handle
         String.starts_with?(url, "http://") or String.starts_with?(url, "https://") ->
-          resolve_through_indexer_definition(url, indexer_name)
+          fetch_with_deadline(url, indexer_name)
 
         # Unknown format, try as URL
         true ->
@@ -97,6 +100,22 @@ defmodule Mydia.Downloads.TorrentFetch do
         other
     end
   end
+
+  # A search slot must not be held by an indexer's Retry-After sleep or by a
+  # sequence of slow redirects. The whole preparation, including definition
+  # resolution and FlareSolverr, has one deadline. HTTP retries belong to the
+  # acquisition scheduler, not to a sleeping request inside a search worker.
+  defp fetch_with_deadline(url, indexer_name) do
+    timeout = Application.get_env(:mydia, :download_fetch_timeout_ms, @fetch_timeout_ms)
+    task = Task.async(fn -> resolve_through_indexer_definition(url, indexer_name) end)
+
+    case Task.yield(task, timeout) || Task.shutdown(task, :brutal_kill) do
+      {:ok, result} -> result
+      nil -> {:error, {:download_failed, "Download fetch timed out"}}
+    end
+  end
+
+  defp request_options(opts), do: Keyword.merge(@request_options, opts)
 
   # A Cardigann definition can describe how to *derive* a download rather than
   # serve one. Public DHT crawlers in particular hand out a landing page as the
@@ -227,7 +246,7 @@ defmodule Mydia.Downloads.TorrentFetch do
             do: [headers: [{"cookie", scoped_cookie_header}], redirect: false],
             else: []
 
-        case Req.get(final_url, req_opts) do
+        case Req.get(final_url, request_options(req_opts)) do
           {:ok, %{status: 200, body: body}} when is_binary(body) ->
             # No body preview: a private torrent's announce URL holds the passkey.
             Logger.info("Successfully downloaded file (#{byte_size(body)} bytes)")
@@ -344,7 +363,7 @@ defmodule Mydia.Downloads.TorrentFetch do
 
     # Try HEAD request first - use redirect: false to get redirect responses directly
     # instead of following them, which avoids exception handling
-    case Req.head(url, req_opts) do
+    case Req.head(url, request_options(req_opts)) do
       {:ok, %{status: status} = response} when status in 301..308 ->
         # This is a redirect response
         case get_location_header(response.headers) do
@@ -403,7 +422,7 @@ defmodule Mydia.Downloads.TorrentFetch do
       [redirect: false] ++
         cookie_header_opt(scoped_cookie_header(url, indexer_name, cookie_header))
 
-    case Req.get(url, req_opts) do
+    case Req.get(url, request_options(req_opts)) do
       {:ok, %{status: status} = response} when status in 301..308 ->
         # This is a redirect response
         case get_location_header(response.headers) do

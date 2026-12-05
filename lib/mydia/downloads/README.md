@@ -41,6 +41,21 @@ the old files and creates a fresh workspace. Tracked or active jobs stay protect
 Native failures report a safe error category instead of discarding the cause or
 echoing credential-bearing engine diagnostics.
 
+Native NZB insertion commits its download, workspace, file inventory, article
+batches, and password metadata together before queueing work. A later batch
+failure must not leave a partial acquisition eligible to run after restart.
+
+Release fetching has a two-minute total deadline and does not sleep on HTTP
+Retry-After headers inside a search worker. Acquisition retries belong to the
+scheduler, so an unavailable indexer cannot indefinitely consume a search slot.
+`FailureRecovery` reconciles retained failures on monitor polls, schedules one
+delayed alternative per failure, coalesces pending searches for the same target,
+and spaces replacements by at least 30 minutes. It retains source files and
+uses target-scoped automatic-selection suppression rather than globally banning
+operational failures. Partial/manual imports and existing library files remain
+protected. Clientless grabs with allocated workspaces first resolve their owner
+through the native API; an accepted job is reattached instead of duplicated.
+
 ## Obfuscated download files
 
 Automatic import probes files without a recognized video extension and TV files
@@ -60,6 +75,18 @@ retains the explicit force-import override if probing is inconclusive.
 diagnostic map API. Probing has a total deadline, output bound and local-protocol
 restriction. Probe failures remain unknown unless the file is proven non-media,
 so failed identification cannot make recoverable releases look like junk.
+
+For historical native payloads, safe original filename hints can recover missing
+episode numbering from NZB subjects. The hint must agree with the selected show,
+known episode and any embedded identity, and refer to the exact discovered owned
+payload path. Conflicting hints block fallback. Official movie translations are
+confirmed through the metadata relay against the selected TMDB ID and year.
+Eligible unresolved owned downloads get one versioned identification retry
+before failure recovery considers a replacement.
+
+RAR extraction selects each archive set's primary volume only; the extractor
+reads continuation volumes itself. This rule is shared by direct, final and
+nested extraction. Missing primary volumes remain explicit failures.
 
 ## Two paths let a trackerless release reach the client
 

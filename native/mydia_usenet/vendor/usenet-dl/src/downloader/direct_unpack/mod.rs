@@ -7,7 +7,6 @@
 //! - RAR volume detection helpers for identifying first volumes
 
 pub(crate) mod coordinator;
-pub(crate) mod rar_detection;
 pub(crate) mod rename;
 
 pub(crate) use coordinator::DirectUnpackCoordinator;

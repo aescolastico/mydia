@@ -13,8 +13,8 @@ pub struct RarExtractor;
 impl RarExtractor {
     /// Detect RAR archive files in a directory
     ///
-    /// Looks for .rar files or .r00, .r01, etc. (split archives)
-    /// Returns the main archive file (first part)
+    /// Returns only the first volume of each archive set. A set with only
+    /// continuation volumes fails explicitly instead of disappearing from import.
     pub fn detect_rar_files(download_path: &Path) -> Result<Vec<PathBuf>> {
         debug!(?download_path, "detecting RAR archives");
 
@@ -42,17 +42,10 @@ impl RarExtractor {
                 continue;
             }
 
-            // Check for .rar extension
-            if let Some(ext) = path.extension() {
-                let ext_str = ext.to_string_lossy().to_lowercase();
-
-                // Main RAR file or first part of split archive
-                if ext_str == "rar" || ext_str == "r00" {
-                    archives.push(path);
-                }
-            }
+            archives.push(path);
         }
 
+        let archives = super::rar_volumes::select_archives(&archives)?;
         debug!("found {} RAR archive(s)", archives.len());
         Ok(archives)
     }

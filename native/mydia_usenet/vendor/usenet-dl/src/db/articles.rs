@@ -36,12 +36,20 @@ impl Database {
     /// Insert multiple articles in a batch (more efficient for large NZB files)
     ///
     /// Automatically chunks the input to stay within SQLite's bind variable limit
-    /// (5 variables per article, chunked to max 199 articles per INSERT).
+    /// (6 variables per article, chunked to max 166 articles per INSERT).
     pub async fn insert_articles_batch(&self, articles: &[NewArticle]) -> Result<()> {
         if articles.is_empty() {
             return Ok(());
         }
 
+        let mut conn = self.pool.acquire().await?;
+        Self::insert_articles_batch_on(&mut conn, articles).await
+    }
+
+    pub(crate) async fn insert_articles_batch_on(
+        conn: &mut sqlx::SqliteConnection,
+        articles: &[NewArticle],
+    ) -> Result<()> {
         // SQLite default SQLITE_MAX_VARIABLE_NUMBER is 999.
         // Each article uses 6 bind variables, so max 166 articles per batch.
         const MAX_ARTICLES_PER_BATCH: usize = 166;
@@ -61,7 +69,7 @@ impl Database {
             });
 
             let query = query_builder.build();
-            query.execute(&self.pool).await.map_err(|e| {
+            query.execute(&mut *conn).await.map_err(|e| {
                 Error::Database(DatabaseError::QueryFailed(format!(
                     "Failed to insert articles batch: {}",
                     e
@@ -364,6 +372,14 @@ impl Database {
             return Ok(());
         }
 
+        let mut conn = self.pool.acquire().await?;
+        Self::insert_files_batch_on(&mut conn, files).await
+    }
+
+    pub(crate) async fn insert_files_batch_on(
+        conn: &mut sqlx::SqliteConnection,
+        files: &[super::NewDownloadFile],
+    ) -> Result<()> {
         // Each file uses 5 bind variables, max 199 per batch
         const MAX_FILES_PER_BATCH: usize = 199;
 
@@ -381,7 +397,7 @@ impl Database {
             });
 
             let query = query_builder.build();
-            query.execute(&self.pool).await.map_err(|e| {
+            query.execute(&mut *conn).await.map_err(|e| {
                 Error::Database(DatabaseError::QueryFailed(format!(
                     "Failed to insert files batch: {}",
                     e
