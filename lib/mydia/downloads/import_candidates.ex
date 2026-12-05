@@ -3,9 +3,10 @@ defmodule Mydia.Downloads.ImportCandidates do
   Builds the file listing that a failed import stores on its download, so the
   operator can see what the download actually contained and match files by hand.
 
-  A candidate records why the automatic importer skipped a file. For files
-  rejected on extension alone, it also carries an ffprobe verdict, which is what
-  separates an obfuscated release from a fake one.
+  A candidate records filename-based rejection reasons. For files with unknown
+  extensions, it also carries an ffprobe verdict, which separates an obfuscated
+  release from a fake one. Automatic import can recover those files through
+  `MediaImport.Identification`; unresolved identity still needs manual matching.
   """
 
   alias Mydia.Library.ContentProbe
@@ -67,8 +68,7 @@ defmodule Mydia.Downloads.ImportCandidates do
   defp first_episode(%{episodes: episodes}) when is_list(episodes), do: List.first(episodes)
   defp first_episode(_parsed), do: nil
 
-  # Mirrors the importer's two filters in the same order, so the reason shown to
-  # the operator is the reason the file was actually dropped.
+  # Records the filename filters independently of any recovered content identity.
   defp skip_reason(file, library_type) do
     cond do
       not importable?(file, library_type) ->
@@ -89,9 +89,8 @@ defmodule Mydia.Downloads.ImportCandidates do
   @doc """
   True when `file` has an extension the given library type accepts.
 
-  This module owns the extension vocabulary. `MediaImport` delegates its own
-  filtering here so the skip reason shown to the operator can never disagree
-  with the filter that actually dropped the file.
+  This module owns the extension vocabulary. Automatic import uses this as its
+  fast path, then probes otherwise-unrecognized files through Identification.
   """
   @spec importable?(map(), atom()) :: boolean()
   def importable?(file, library_type) do

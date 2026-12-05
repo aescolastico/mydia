@@ -4,7 +4,7 @@ defmodule Mydia.Jobs.MediaImport.Targeted do
   alias Mydia.{Media, Downloads}
   alias Mydia.Accounts.Scope
   alias Mydia.Downloads.{ClientRemoval, ImportTracking, Lifecycle}
-  alias Mydia.Jobs.MediaImport.{FileImport, Paths, Placement}
+  alias Mydia.Jobs.MediaImport.{FileImport, Identification, Paths, Placement}
   alias Mydia.MediaServer.Notifier, as: MediaServerNotifier
 
   def run(download, target_files, args) do
@@ -32,20 +32,19 @@ defmodule Mydia.Jobs.MediaImport.Targeted do
           Paths.build_destination_path(download, library_path)
         end
 
-      ImportTracking.with_file(download, file, fn ->
-        Placement.import_file_to_destination(
-          file,
-          episode,
-          dest_dir,
-          download,
-          library_path,
-          args
-        )
-      end)
+      with {:ok, file} <- Identification.for_target(file, library_path.type) do
+        place_tracked(file, episode, dest_dir, download, library_path, args)
+      end
     else
       Logger.warning("Target file no longer exists", path: path, download_id: download.id)
       {:error, :file_not_found}
     end
+  end
+
+  defp place_tracked(file, episode, dest_dir, download, library_path, args) do
+    ImportTracking.with_file(download, file, fn ->
+      Placement.import_file_to_destination(file, episode, dest_dir, download, library_path, args)
+    end)
   end
 
   defp import_targets(download, targets, library, args) do

@@ -41,6 +41,26 @@ the old files and creates a fresh workspace. Tracked or active jobs stay protect
 Native failures report a safe error category instead of discarding the cause or
 echoing credential-bearing engine diagnostics.
 
+## Obfuscated download files
+
+Automatic import probes files without a recognized video extension and TV files
+without complete filename episode numbering. `MediaImport.Identification` accepts
+only detected video with a supported container, and keeps source paths and names
+unchanged while supplying the correct destination extension. Normal library
+renaming still applies to that destination name.
+
+Embedded show/episode claims must agree with the bound show and any explicit
+download episode. A singleton may use that explicit episode when tags are absent;
+packs and ambiguous multi-file downloads stay unresolved. Container titles are
+parsed without a target first, since target binding would hide a wrong show.
+Manual matching reuses container-based extension recovery when possible and
+retains the explicit force-import override if probing is inconclusive.
+
+`ContentProbe.inspect_file/1` returns a typed result; `probe/1` retains the existing
+diagnostic map API. Probing has a total deadline, output bound and local-protocol
+restriction. Probe failures remain unknown unless the file is proven non-media,
+so failed identification cannot make recoverable releases look like junk.
+
 ## Two paths let a trackerless release reach the client
 
 Both stall at exactly 0 bytes wherever DHT cannot reach the swarm. On galactica,

@@ -184,9 +184,9 @@ defmodule Mydia.Jobs.MediaImport.Discovery do
     end)
   end
 
-  # The extension vocabulary lives in `ImportCandidates`, which also derives the
-  # skip reasons shown to the operator on a failed import. Keeping one copy means
-  # the two can never disagree.
+  # The extension vocabulary lives in `ImportCandidates`. This remains a cheap
+  # filename filter for cleanup; automatic import also has the content fallback
+  # in Identification for files this filter cannot recognize.
   @doc false
   def filter_files_for_library_type(files, library_type) do
     Enum.filter(files, &ImportCandidates.importable?(&1, library_type))

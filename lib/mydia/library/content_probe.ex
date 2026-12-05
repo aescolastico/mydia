@@ -1,84 +1,134 @@
 defmodule Mydia.Library.ContentProbe do
   @moduledoc """
-  Classifies a file as media or not by reading its container headers.
-
-  Used when a download's file was rejected on extension alone, so the operator
-  can tell an obfuscated release (a Matroska file named `.bin`) from a fake one
-  (a Windows executable named `.exe`). Reads headers only, so it is cheap even
-  on multi-gigabyte files.
+  Identifies media from container headers, including files with missing or
+  misleading extensions. The same bounded probe supplies automatic import
+  hints and the diagnostic verdict shown for a rejected file.
   """
 
   require Logger
+  alias Mydia.Library.Structs.ContentProbeResult
 
   @timeout_ms 10_000
+  @output_limit 1_048_576
+  @invalid_data_code -1_094_995_529
 
   @type verdict :: %{required(String.t()) => String.t()}
+  @type failure ::
+          :ffprobe_not_found
+          | :file_not_found
+          | :probe_failed
+          | :probe_timeout
+          | :probe_output_too_large
+          | :invalid_probe
+          | {:not_media, String.t()}
 
-  @doc """
-  Probes `path` and returns a verdict map with string keys, ready to store in
-  the download's JSON metadata.
-
-    * `%{"status" => "media", "detail" => "matroska,webm, 24:31, h264"}`
-    * `%{"status" => "not_media", "detail" => "invalid data"}`
-    * `%{"status" => "unknown", "detail" => "ffprobe not installed"}`
-  """
+  @doc "Returns a persistable media/not_media/unknown diagnostic verdict."
   @spec probe(String.t()) :: verdict()
   def probe(path) when is_binary(path) do
-    with {:ok, ffprobe} <- executable(),
-         {:file, true} <- {:file, File.regular?(path)} do
-      run(ffprobe, path)
+    case inspect_file(path) do
+      {:ok, result} -> verdict("media", summarize(result))
+      {:error, {:not_media, detail}} -> verdict("not_media", detail)
+      {:error, reason} -> verdict("unknown", error_detail(reason))
+    end
+  end
+
+  @doc """
+  Reads technical and optional identity metadata without relying on a filename.
+
+  Success does not establish an episode identity or guarantee a complete file.
+  Importers must require `video?` and a supported `extension`, and validate
+  embedded identity against the download. Audio-only files remain media for
+  diagnostics but are not valid video-import candidates.
+  """
+  @spec inspect_file(String.t()) :: {:ok, ContentProbeResult.t()} | {:error, failure()}
+  def inspect_file(path) when is_binary(path) do
+    with {:file, true} <- {:file, File.regular?(path)},
+         {:ok, ffprobe} <- executable() do
+      run_isolated(ffprobe, Path.expand(path))
     else
-      {:error, :ffprobe_not_found} -> verdict("unknown", "ffprobe not installed")
-      {:file, false} -> verdict("unknown", "file not found")
+      {:file, false} -> {:error, :file_not_found}
+      {:error, _} = error -> error
     end
   end
 
   defp executable do
-    case System.find_executable("ffprobe") do
-      nil -> {:error, :ffprobe_not_found}
-      path -> {:ok, path}
+    path = Application.get_env(:mydia, :ffprobe_path) || System.find_executable("ffprobe")
+
+    if is_binary(path) and File.regular?(path),
+      do: {:ok, path},
+      else: {:error, :ffprobe_not_found}
+  end
+
+  # Port exits must not change the caller's exit semantics. A monitored worker
+  # owns the port and traps only its own exits; it also monitors the caller so
+  # cancellation terminates ffprobe instead of letting it run until the deadline.
+  defp run_isolated(ffprobe, path) do
+    caller = self()
+    request = make_ref()
+
+    {worker, monitor} =
+      spawn_monitor(fn ->
+        Process.flag(:trap_exit, true)
+        caller_monitor = Process.monitor(caller)
+        result = run(ffprobe, path, caller_monitor)
+        Process.demonitor(caller_monitor, [:flush])
+        send(caller, {request, result})
+      end)
+
+    receive do
+      {^request, result} ->
+        Process.demonitor(monitor, [:flush])
+        result
+
+      {:DOWN, ^monitor, :process, ^worker, _reason} ->
+        {:error, :probe_failed}
     end
   end
 
-  # Runs ffprobe through a Port we own directly (no Task), for two reasons:
-  #
-  #   * A `Task.async` result is linked to this process, so a raise inside the
-  #     spawned function (e.g. ffprobe vanishing between `executable/0`'s check
-  #     and invocation) would exit this process via a linked EXIT before the
-  #     `rescue` below ever ran. A directly-opened port raises in this process,
-  #     where `rescue` can actually catch it.
-  #   * `Task.shutdown(:brutal_kill)` only kills the BEAM process that called
-  #     `System.cmd/3` — it does not touch the ffprobe OS process `System.cmd`
-  #     spawned, which survives, reparents to init, and keeps running. Opening
-  #     our own port lets us capture the OS pid via `Port.info/2` and send it
-  #     a real SIGKILL on timeout.
-  defp run(ffprobe, path) do
+  # Own the port so timeouts terminate the OS process, not just an Elixir task
+  # waiting for it. The deadline is absolute even if a process keeps writing.
+  defp run(ffprobe, path, caller_monitor) do
     args = [
       "-v",
-      "error",
+      "quiet",
+      "-protocol_whitelist",
+      "file",
+      "-probesize",
+      "5242880",
+      "-analyzeduration",
+      "5000000",
+      "-show_error",
       "-show_entries",
-      "format=format_name,duration",
-      "-show_entries",
-      "stream=codec_type,codec_name",
+      "format=format_name,duration:format_tags:stream=codec_type,codec_name:stream_disposition=attached_pic,timed_thumbnails",
       "-of",
-      "default=noprint_wrappers=1",
+      "json",
       path
     ]
 
-    port =
-      Port.open({:spawn_executable, ffprobe}, [
-        :binary,
-        :exit_status,
-        :hide,
-        :stderr_to_stdout,
-        args: args
-      ])
+    try do
+      port =
+        Port.open({:spawn_executable, ffprobe}, [
+          :binary,
+          :exit_status,
+          :hide,
+          :stderr_to_stdout,
+          args: args
+        ])
 
-    collect(port, port_os_pid(port), "")
-  rescue
-    exception ->
-      Logger.warning("Content probe raised: #{Exception.message(exception)}")
-      verdict("unknown", "probe failed")
+      deadline = System.monotonic_time(:millisecond) + timeout_ms()
+      collect(port, port_os_pid(port), [], 0, deadline, caller_monitor)
+    rescue
+      exception ->
+        Logger.warning("Content probe raised: #{Exception.message(exception)}")
+        {:error, :probe_failed}
+    end
+  end
+
+  defp timeout_ms do
+    case Application.get_env(:mydia, :content_probe_timeout_ms, @timeout_ms) do
+      timeout when is_integer(timeout) and timeout > 0 -> timeout
+      _ -> @timeout_ms
+    end
   end
 
   defp port_os_pid(port) do
@@ -88,25 +138,68 @@ defmodule Mydia.Library.ContentProbe do
     end
   end
 
-  defp collect(port, os_pid, acc) do
-    receive do
-      {^port, {:data, chunk}} -> collect(port, os_pid, acc <> chunk)
-      {^port, {:exit_status, 0}} -> classify(acc)
-      {^port, {:exit_status, _code}} -> verdict("not_media", first_line(acc))
-    after
-      @timeout_ms ->
-        kill_and_close(port, os_pid)
-        verdict("unknown", "probe timed out")
+  defp collect(port, os_pid, chunks, size, deadline, caller_monitor) do
+    remaining = max(deadline - System.monotonic_time(:millisecond), 0)
+
+    if remaining == 0 do
+      kill_and_close(port, os_pid)
+      {:error, :probe_timeout}
+    else
+      receive do
+        {^port, {:data, chunk}} when size + byte_size(chunk) <= @output_limit ->
+          collect(
+            port,
+            os_pid,
+            [chunk | chunks],
+            size + byte_size(chunk),
+            deadline,
+            caller_monitor
+          )
+
+        {^port, {:data, _chunk}} ->
+          kill_and_close(port, os_pid)
+          {:error, :probe_output_too_large}
+
+        {^port, {:exit_status, code}} ->
+          flush_port_messages(port)
+          decode(chunks, code)
+
+        {:EXIT, ^port, :normal} ->
+          collect(port, os_pid, chunks, size, deadline, caller_monitor)
+
+        {:EXIT, ^port, _reason} ->
+          kill_and_close(port, os_pid)
+          {:error, :probe_failed}
+
+        {:DOWN, ^caller_monitor, :process, _caller, _reason} ->
+          kill_and_close(port, os_pid)
+          {:error, :probe_failed}
+      after
+        remaining ->
+          kill_and_close(port, os_pid)
+          {:error, :probe_timeout}
+      end
     end
   end
 
-  # `Port.close/1` alone does not guarantee the OS process dies: it only
-  # detaches Erlang's end of the stdio pipes. A process like ffprobe, which
-  # reads its input from a file path (not stdin) and only writes to stdout
-  # once done, never notices the pipe closing and keeps running as an orphan.
-  # Verified empirically: closing the port left the ffprobe process alive and
-  # still reading; sending SIGKILL to the OS pid from `Port.info/2` reliably
-  # killed it. So we signal the pid directly instead of relying on close.
+  defp decode(chunks, code) do
+    with {:ok, data} <- chunks |> Enum.reverse() |> IO.iodata_to_binary() |> Jason.decode() do
+      case {code, data} do
+        {_, %{"error" => %{"code" => @invalid_data_code}}} ->
+          {:error, {:not_media, "invalid data"}}
+
+        {0, data} ->
+          ContentProbeResult.from_probe(data)
+
+        _ ->
+          {:error, :probe_failed}
+      end
+    else
+      {:error, _} -> {:error, :invalid_probe}
+    end
+  end
+
+  # Closing a port alone only detaches stdio; ffprobe can keep reading the file.
   defp kill_and_close(port, os_pid) do
     send_kill(os_pid)
     close_port(port)
@@ -121,7 +214,7 @@ defmodule Mydia.Library.ContentProbe do
   rescue
     exception ->
       Logger.warning(
-        "Content probe could not kill timed-out ffprobe process #{os_pid}: #{Exception.message(exception)}"
+        "Content probe could not kill ffprobe process #{os_pid}: #{Exception.message(exception)}"
       )
 
       :ok
@@ -136,78 +229,31 @@ defmodule Mydia.Library.ContentProbe do
   defp flush_port_messages(port) do
     receive do
       {^port, _} -> flush_port_messages(port)
+      {:EXIT, ^port, _} -> flush_port_messages(port)
     after
       0 -> :ok
     end
   end
 
-  defp classify(output) do
-    fields = parse_fields(output)
-
-    if Map.has_key?(fields, "format_name") and has_av_stream?(fields) do
-      verdict("media", summarize(fields))
-    else
-      verdict("not_media", "no audio or video stream")
-    end
-  end
-
-  defp parse_fields(output) do
-    output
-    |> String.split("\n", trim: true)
-    |> Enum.reduce(%{}, fn line, acc ->
-      case String.split(line, "=", parts: 2) do
-        [key, value] ->
-          Map.update(acc, String.trim(key), [String.trim(value)], &[String.trim(value) | &1])
-
-        _ ->
-          acc
-      end
-    end)
-    |> Map.new(fn {k, v} -> {k, Enum.reverse(v)} end)
-    |> then(fn map ->
-      Map.new(map, fn
-        {"format_name", [first | _]} -> {"format_name", first}
-        {"duration", [first | _]} -> {"duration", first}
-        {k, v} -> {k, v}
-      end)
-    end)
-  end
-
-  defp has_av_stream?(fields) do
-    types = Map.get(fields, "codec_type", [])
-    "video" in types or "audio" in types
-  end
-
-  defp summarize(fields) do
-    [
-      Map.get(fields, "format_name"),
-      format_duration(Map.get(fields, "duration")),
-      fields |> Map.get("codec_name", []) |> List.first()
-    ]
+  defp summarize(result) do
+    [result.container, format_duration(result.duration), result.codec]
     |> Enum.reject(&(is_nil(&1) or &1 == ""))
     |> Enum.join(", ")
   end
 
   defp format_duration(nil), do: nil
 
-  defp format_duration(raw) do
-    case Float.parse(raw) do
-      {seconds, _} when seconds > 0 ->
-        total = trunc(seconds)
-        "#{div(total, 60)}:#{String.pad_leading("#{rem(total, 60)}", 2, "0")}"
-
-      _ ->
-        nil
-    end
+  defp format_duration(seconds) do
+    total = trunc(seconds)
+    "#{div(total, 60)}:#{String.pad_leading("#{rem(total, 60)}", 2, "0")}"
   end
 
-  defp first_line(output) do
-    output
-    |> String.split("\n", trim: true)
-    |> List.first()
-    |> Kernel.||("unreadable")
-    |> String.slice(0, 200)
-  end
+  defp error_detail(:ffprobe_not_found), do: "ffprobe not installed"
+  defp error_detail(:file_not_found), do: "file not found"
+  defp error_detail(:probe_timeout), do: "probe timed out"
+  defp error_detail(:probe_output_too_large), do: "probe output too large"
+  defp error_detail(:invalid_probe), do: "invalid probe output"
+  defp error_detail(_reason), do: "probe failed"
 
   defp verdict(status, detail), do: %{"status" => status, "detail" => detail}
 end

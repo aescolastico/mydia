@@ -5,19 +5,18 @@ defmodule Mydia.Jobs.MediaImport.FileImport do
   alias Mydia.{Downloads, Library, Media}
   alias Mydia.Accounts.Scope
   alias Mydia.Downloads.ImportTracking
-  alias Mydia.Library.ReleaseParser
   alias Mydia.Library.ReleaseParser.TargetContext
   alias Mydia.Media.Episode
-  alias Mydia.Jobs.MediaImport.{Discovery, Paths, Placement}
+  alias Mydia.Jobs.MediaImport.{Discovery, Identification, Paths, Placement}
 
   @doc false
   def organize_and_import_files(download, files, library_path, args) do
-    # Determine which files to import based on library type
-    files_to_import = Discovery.filter_files_for_library_type(files, library_path.type)
-
-    # Filter out extras, samples, and trailers
-    files_to_import = Discovery.filter_extras_and_samples(files_to_import)
     parser_opts = parser_opts_for(download)
+
+    files_to_import =
+      files
+      |> Discovery.filter_extras_and_samples()
+      |> Identification.prepare(download, library_path.type, parser_opts)
 
     if files_to_import == [] do
       Logger.warning("No importable files found in download",
@@ -38,7 +37,7 @@ defmodule Mydia.Jobs.MediaImport.FileImport do
         Enum.map(files_to_import, fn file ->
           try do
             ImportTracking.with_file(download, file, fn ->
-              import_file(file, download, library_path, args, parser_opts)
+              import_file(file, download, library_path, args)
             end)
           rescue
             exception ->
@@ -246,12 +245,21 @@ defmodule Mydia.Jobs.MediaImport.FileImport do
     end
   end
 
-  defp import_file(file, download, library_path, args, parser_opts) do
-    # Parse filename to extract episode info for TV shows. When the
-    # download is already bound to a known `%MediaItem{}`, pass it as
-    # a `%TargetContext{}` so the parser locks type / title / year and
-    # focuses on season + episode + quality.
-    parsed = ReleaseParser.parse(file.name, parser_opts)
+  defp import_file(%{unresolved?: true} = file, _download, _library_path, _args) do
+    {:unresolved,
+     %{
+       path: file.path,
+       name: file.name,
+       size: file.size,
+       parsed_season: file.parsed.season,
+       parsed_episode: List.first(file.parsed.episodes || [])
+     }}
+  end
+
+  defp import_file(file, download, library_path, args) do
+    # Identification retains normal filename parsing and supplements missing
+    # episode numbering only with validated content or download identity.
+    parsed = file.parsed
 
     # Check if this is a season pack download
     is_season_pack = get_in(download.metadata, ["season_pack"]) == true

@@ -224,7 +224,7 @@ msgstr ""
 #: lib/mydia_web/live/downloads_live/components.ex:123
 #: lib/mydia_web/live/downloads_live/components.ex:297
 #: lib/mydia_web/live/downloads_live/index.html.heex:35
-#: lib/mydia_web/live/downloads_live/index.html.heex:782
+#: lib/mydia_web/live/downloads_live/index.html.heex:783
 #: lib/mydia_web/live/import_media_live/components.ex:673
 #: lib/mydia_web/live/import_media_live/match_search_modal.ex:128
 #: lib/mydia_web/live/integrations_live/index.html.heex:99
@@ -2852,7 +2852,7 @@ msgid_plural "Also deletes %{count} files outside these folders."
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:768
+#: lib/mydia_web/live/downloads_live/index.html.heex:769
 #, elixir-autogen, elixir-format
 msgid "Also permanently delete the downloaded files from disk"
 msgstr ""
@@ -3427,7 +3427,7 @@ msgstr[1] ""
 msgid "Clear All"
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:791
+#: lib/mydia_web/live/downloads_live/index.html.heex:792
 #, elixir-autogen, elixir-format
 msgid "Clear Completed"
 msgstr ""
@@ -3442,7 +3442,7 @@ msgstr ""
 msgid "Clear all unresolved scan results for this library? Dismissed decisions and imported media will not be removed."
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:790
+#: lib/mydia_web/live/downloads_live/index.html.heex:791
 #, elixir-autogen, elixir-format
 msgid "Clear and Delete Files"
 msgstr ""
@@ -3452,7 +3452,7 @@ msgstr ""
 msgid "Clear completed download"
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:746
+#: lib/mydia_web/live/downloads_live/index.html.heex:747
 #, elixir-autogen, elixir-format
 msgid "Clear completed downloads"
 msgstr ""
@@ -3908,7 +3908,7 @@ msgstr ""
 msgid "Could not queue the delete: %{reason}"
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:675
+#: lib/mydia_web/live/downloads_live/index.html.heex:676
 #, elixir-autogen, elixir-format
 msgid "Could not read %{clients}. This list may be incomplete."
 msgstr ""
@@ -6847,7 +6847,7 @@ msgstr ""
 msgid "Not Set"
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:709
+#: lib/mydia_web/live/downloads_live/index.html.heex:710
 #, elixir-autogen, elixir-format
 msgid "Not adopted by client setting"
 msgstr ""
@@ -8156,7 +8156,7 @@ msgstr ""
 msgid "Requesting..."
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:667
+#: lib/mydia_web/live/downloads_live/index.html.heex:668
 #: lib/mydia_web/live/media_live/show/subtitle_modal.ex:100
 #, elixir-autogen, elixir-format
 msgid "Rescan"
@@ -8611,7 +8611,7 @@ msgstr ""
 msgid "Search for movies, TV shows, or specific releases..."
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:729
+#: lib/mydia_web/live/downloads_live/index.html.heex:730
 #, elixir-autogen, elixir-format
 msgid "Search library to match"
 msgstr ""
@@ -9759,14 +9759,14 @@ msgstr ""
 msgid "These servers still work, but they are declared through %{env} or %{yaml}, which will stop being read for Plex in a future release:"
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:753
+#: lib/mydia_web/live/downloads_live/index.html.heex:754
 #, elixir-autogen, elixir-format
 msgid "This clears %{count} completed download from the queue and removes it from the download client."
 msgid_plural "This clears %{count} completed downloads from the queue and removes them from the download client."
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:705
+#: lib/mydia_web/live/downloads_live/index.html.heex:706
 #, elixir-autogen, elixir-format
 msgid "This client's External torrents setting tells Mydia not to adopt it"
 msgstr ""
@@ -9846,7 +9846,7 @@ msgstr ""
 msgid "This may take a few seconds"
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:773
+#: lib/mydia_web/live/downloads_live/index.html.heex:774
 #, elixir-autogen, elixir-format
 msgid "This permanently deletes files for %{count} download from disk. This cannot be undone."
 msgid_plural "This permanently deletes files for %{count} downloads from disk. This cannot be undone."
@@ -10000,7 +10000,7 @@ msgstr ""
 msgid "Torrents in your clients that Mydia does not manage will appear here"
 msgstr ""
 
-#: lib/mydia_web/live/downloads_live/index.html.heex:657
+#: lib/mydia_web/live/downloads_live/index.html.heex:658
 #, elixir-autogen, elixir-format
 msgid "Torrents in your download clients that Mydia does not manage. They are not tracked and nothing is imported from them."
 msgstr ""

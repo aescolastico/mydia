@@ -58,7 +58,8 @@ defmodule Mydia.Jobs.MediaImport.Placement do
 
   defp import_file_to_existing_dir(file, episode, dest_dir, download, library_path, args) do
     # Generate filename (optionally renamed with TRaSH format)
-    final_filename = Paths.generate_filename(download, episode, file.name, args.rename_files)
+    import_name = Map.get(file, :import_name, file.name)
+    final_filename = Paths.generate_filename(download, episode, import_name, args.rename_files)
     dest_path = Path.join(dest_dir, final_filename)
 
     # Check if file already exists
@@ -91,23 +92,52 @@ defmodule Mydia.Jobs.MediaImport.Placement do
         # File exists but not in DB - this is a conflict
         handle_file_conflict(file, dest_path, episode, download, library_path, args)
 
-      %{id: id} = existing_file ->
-        case download.metadata do
-          %{"upgrade_target_media_file_id" => ^id} ->
-            import_onto_upgrade_target(
-              file,
-              dest_path,
-              existing_file,
-              episode,
-              download,
-              library_path,
-              args
-            )
-
-          _ ->
-            reuse_existing_file(dest_path, existing_file)
-        end
+      existing_file ->
+        reuse_or_place(file, dest_path, existing_file, episode, download, library_path, args)
     end
+  end
+
+  defp reuse_or_place(file, dest, existing, episode, download, library, args) do
+    cond do
+      not same_identity?(existing, episode, download) ->
+        conflict_dest = identity_conflict_destination(dest, episode, download)
+        place_conflicting_file(file, conflict_dest, episode, download, library, args)
+
+      get_in(download.metadata || %{}, ["upgrade_target_media_file_id"]) == existing.id ->
+        import_onto_upgrade_target(file, dest, existing, episode, download, library, args)
+
+      true ->
+        reuse_existing_file(dest, existing)
+    end
+  end
+
+  # Opaque packs can contain dozens of different episodes named payload.bin.
+  # Give each episode its own deterministic conflict stem so those episodes
+  # do not exhaust the suffix budget intended for competing versions of one
+  # episode. Resolution below stays bounded even if this qualified name is
+  # already occupied, and a retry searches the same stem again.
+  defp identity_conflict_destination(dest, episode, download) do
+    case episode || download.episode do
+      %{season_number: season, episode_number: number}
+      when is_integer(season) and is_integer(number) ->
+        season = season |> Integer.to_string() |> String.pad_leading(2, "0")
+        number = number |> Integer.to_string() |> String.pad_leading(2, "0")
+        ext = Path.extname(dest)
+        base = Path.basename(dest, ext)
+        Path.join(Path.dirname(dest), "#{base}.S#{season}E#{number}#{ext}")
+
+      _ ->
+        dest
+    end
+  end
+
+  defp same_identity?(existing, episode, download) do
+    episode_id = if episode, do: episode.id, else: download.episode_id
+
+    if episode_id,
+      do: existing.episode_id == episode_id,
+      else:
+        existing.media_item_id == download.media_item_id and not is_nil(download.media_item_id)
   end
 
   defp reuse_existing_file(dest_path, existing_file) do
@@ -182,7 +212,7 @@ defmodule Mydia.Jobs.MediaImport.Placement do
   end
 
   defp place_conflicting_file(file, dest_path, episode, download, library_path, args) do
-    case resolve_conflict_path(dest_path, file.size) do
+    case resolve_conflict_path(dest_path, file.size, episode, download) do
       {:existing, path} ->
         # A previous attempt already placed this exact file under a conflict
         # suffix. Adopt it instead of copying the bytes again.
@@ -223,18 +253,18 @@ defmodule Mydia.Jobs.MediaImport.Placement do
   # Returns `{:existing, path}` when a suffixed sibling already holds content
   # of the expected size, `{:new, path}` for the lowest free suffix, or
   # `{:error, {:too_many_conflicts, dest}}` once the suffix budget is spent.
-  defp resolve_conflict_path(dest_path, size) do
+  defp resolve_conflict_path(dest_path, size, episode, download) do
     ext = Path.extname(dest_path)
     base = Path.basename(dest_path, ext)
     dir = Path.dirname(dest_path)
 
-    Enum.reduce_while(1..@max_conflict_suffixes, nil, fn n, _acc ->
-      candidate = Path.join(dir, "#{base}.#{n}#{ext}")
+    Enum.reduce_while(0..@max_conflict_suffixes, nil, fn n, _acc ->
+      candidate = if n == 0, do: dest_path, else: Path.join(dir, "#{base}.#{n}#{ext}")
 
       case destination_exists?(candidate) do
         {:error, error} -> {:halt, {:error, error}}
         false -> {:halt, {:new, candidate}}
-        true -> conflict_candidate(candidate, size)
+        true -> conflict_candidate(candidate, size, episode, download)
       end
     end)
     |> case do
@@ -243,11 +273,20 @@ defmodule Mydia.Jobs.MediaImport.Placement do
     end
   end
 
-  defp conflict_candidate(candidate, size) do
+  defp conflict_candidate(candidate, size, episode, download) do
     case file_size(candidate) do
-      {:ok, ^size} -> {:halt, {:existing, candidate}}
-      {:ok, _other} -> {:cont, nil}
-      {:error, error} -> {:halt, {:error, error}}
+      {:ok, ^size} ->
+        existing = Library.get_media_file_by_path(candidate)
+
+        if is_nil(existing) or same_identity?(existing, episode, download),
+          do: {:halt, {:existing, candidate}},
+          else: {:cont, nil}
+
+      {:ok, _other} ->
+        {:cont, nil}
+
+      {:error, error} ->
+        {:halt, {:error, error}}
     end
   end
 
