@@ -612,6 +612,96 @@ async fn managed_zip_uses_uuid_payload_and_extracted_without_publication_move() 
 }
 
 #[tokio::test]
+async fn same_title_managed_jobs_keep_separate_workspaces_and_respect_file_removal() {
+    use std::io::Write;
+
+    let dir = tempfile::tempdir().unwrap();
+    let settings = config(dir.path());
+    let engine = UsenetDownloader::new(settings.clone()).await.unwrap();
+    let mut jobs = Vec::new();
+
+    for (workspace_id, content) in [
+        ("12345678-1234-1234-1234-123456789abc", "first"),
+        ("12345678-1234-1234-1234-123456789def", "second"),
+    ] {
+        let workspace = dir.path().join("staging").join(workspace_id);
+        let input = String::from_utf8(nzb(1))
+            .unwrap()
+            .replace("fixture-password", content)
+            .replace("clip.mkv", "release.zip");
+        let id = engine
+            .add_nzb_content(
+                input.as_bytes(),
+                "same title",
+                DownloadOptions {
+                    workspace_path: Some(workspace.clone()),
+                    ..DownloadOptions::default()
+                },
+            )
+            .await
+            .unwrap();
+        let payload = workspace.join("payload");
+        std::fs::create_dir_all(&payload).unwrap();
+        let archive = std::fs::File::create(payload.join("release.zip")).unwrap();
+        let mut zip = zip::ZipWriter::new(archive);
+        zip.start_file("clip.mkv", zip::write::FileOptions::default())
+            .unwrap();
+        zip.write_all(content.as_bytes()).unwrap();
+        zip.finish().unwrap();
+
+        engine.start_post_processing(id).await.unwrap();
+        let row = engine.db.get_download(id).await.unwrap().unwrap();
+        assert_eq!(row.status, Status::Complete.to_i32(), "{row:?}");
+        assert_eq!(
+            std::path::PathBuf::from(&row.destination),
+            workspace.join("extracted")
+        );
+        assert_eq!(
+            engine.db.workspace(id).await.unwrap(),
+            Some(workspace.clone())
+        );
+        jobs.push((id, workspace, content));
+    }
+
+    assert_ne!(jobs[0].0, jobs[1].0);
+    for (id, workspace, content) in &jobs {
+        assert_eq!(
+            engine.db.get_download(*id).await.unwrap().unwrap().name,
+            "same title"
+        );
+        assert!(workspace.join("payload/release.zip").is_file());
+        assert_eq!(
+            std::fs::read(workspace.join("extracted/clip.mkv")).unwrap(),
+            content.as_bytes()
+        );
+    }
+
+    engine.remove(jobs[0].0, false).await.unwrap();
+    assert!(engine.db.get_download(jobs[0].0).await.unwrap().is_none());
+    assert!(jobs[0].1.join("payload/release.zip").is_file());
+    assert_eq!(
+        std::fs::read(jobs[0].1.join("extracted/clip.mkv")).unwrap(),
+        b"first"
+    );
+    assert!(jobs[1].1.join("payload/release.zip").is_file());
+    assert_eq!(
+        std::fs::read(jobs[1].1.join("extracted/clip.mkv")).unwrap(),
+        b"second"
+    );
+
+    engine.remove(jobs[1].0, true).await.unwrap();
+    assert!(engine.db.get_download(jobs[1].0).await.unwrap().is_none());
+    assert!(!jobs[1].1.exists());
+    assert!(jobs[0].1.join("payload/release.zip").is_file());
+    assert_eq!(
+        std::fs::read(jobs[0].1.join("extracted/clip.mkv")).unwrap(),
+        b"first"
+    );
+    assert!(settings.download.download_dir.is_dir());
+    engine.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn workspace_conflict_cannot_leave_an_unowned_queued_download() {
     let dir = tempfile::tempdir().unwrap();
     let provider = Server::start(false, false).await;
