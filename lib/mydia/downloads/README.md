@@ -32,6 +32,15 @@ Progress writes are throttled to three seconds, with immediate file boundaries.
 Cleanup failures are recorded separately from successful import. The drawer shows
 the workspace, per-file checkpoints and recent stage transitions.
 
+The native Usenet add API returns a structured acquisition conflict when identical
+NZB bytes already belong to another job. A failed job may outlive its Mydia row
+while recovery waits for a replacement. A re-grab may retire that job only after
+Mydia checks both its client ID and workspace UUID have no tracked owner. The
+engine rechecks the exact job and failed state under its mutation lock; it keeps
+the old files and creates a fresh workspace. Tracked or active jobs stay protected.
+Native failures report a safe error category instead of discarding the cause or
+echoing credential-bearing engine diagnostics.
+
 ## Two paths let a trackerless release reach the client
 
 Both stall at exactly 0 bytes wherever DHT cannot reach the swarm. On galactica,

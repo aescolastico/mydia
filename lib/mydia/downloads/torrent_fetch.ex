@@ -164,7 +164,7 @@ defmodule Mydia.Downloads.TorrentFetch do
   # Example: "http://host/path/Movie Title (2008).nzb" becomes
   #          "http://host/path/Movie%20Title%20%282008%29.nzb"
   defp encode_url(url) when is_binary(url) do
-    case URI.parse(url) do
+    case url |> String.trim() |> URI.parse() |> normalize_newznab_url() do
       %URI{path: nil} = uri ->
         # No path to encode
         URI.to_string(uri)
@@ -183,6 +183,19 @@ defmodule Mydia.Downloads.TorrentFetch do
         URI.to_string(%{uri | path: encoded_path})
     end
   end
+
+  # Some Newznab feeds (including nzb.life) return
+  # /getnzb/<id>.nzb&i=<user>&r=<key>, omitting the query delimiter. Treating
+  # those credentials as path text sends every grab to a route that returns
+  # 403. Repair only this known shape, including links already in the queue.
+  defp normalize_newznab_url(%URI{query: nil, path: path} = uri) when is_binary(path) do
+    case Regex.run(~r{\A(.*/getnzb/[^/&]+\.nzb)&(i=[^&]+&r=.+)\z}, path) do
+      [_, path, query] -> %{uri | path: path, query: query}
+      _ -> uri
+    end
+  end
+
+  defp normalize_newznab_url(uri), do: uri
 
   # Download directly with cookies
   defp download_direct(url, indexer_name, cookie_header) do

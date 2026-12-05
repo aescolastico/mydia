@@ -191,6 +191,67 @@ defmodule Mydia.Indexers.Adapter.NewznabTest do
   end
 
   describe "search/3" do
+    test "fetches a getnzb link with a missing query delimiter from either enclosure or link" do
+      for field <- [:enclosure, :link] do
+        bypass = Bypass.open()
+        malformed = "http://localhost:#{bypass.port}/getnzb/abc123.nzb&i=7&r=private-key"
+        escaped = String.replace(malformed, "&", "&amp;")
+
+        enclosure =
+          if field == :enclosure,
+            do: ~s(<enclosure url="#{escaped}" length="4" type="application/x-nzb"/>),
+            else: ""
+
+        xml = """
+        <rss><channel><item><title>Fixture.2026</title>
+        <link>#{escaped}</link>#{enclosure}
+        </item></channel></rss>
+        """
+
+        Bypass.expect_once(bypass, "GET", "/api", &Plug.Conn.resp(&1, 200, xml))
+        nzb = ~s(<?xml version="1.0"?><nzb xmlns="http://www.newzbin.com/DTD/2003/nzb"/>)
+
+        for method <- ["HEAD", "GET"] do
+          Bypass.expect_once(bypass, method, "/getnzb/abc123.nzb", fn conn ->
+            assert conn.query_params == %{"i" => "7", "r" => "private-key"}
+            Plug.Conn.resp(conn, 200, if(method == "GET", do: nzb, else: ""))
+          end)
+        end
+
+        assert {:ok, [result]} = Newznab.search(build_config(bypass), "Fixture")
+        assert result.download_url == malformed
+
+        assert {:ok, {:file, ^nzb, :nzb}} =
+                 Mydia.Downloads.TorrentFetch.prepare_torrent_input(result.download_url, nil)
+      end
+    end
+
+    test "preserves valid query strings and opaque ampersands outside the getnzb route" do
+      bypass = Bypass.open()
+
+      urls = [
+        "https://indexer.test/getnzb/abc.nzb?i=7&r=key%2Bvalue",
+        "https://indexer.test/opaque/abc.nzb&i=7&r=key",
+        "https://indexer.test/getnzb/abc.nzb?signature=one&i=7&r=key"
+      ]
+
+      items =
+        Enum.map_join(urls, fn url ->
+          escaped = String.replace(url, "&", "&amp;")
+          "<item><title>Fixture</title><link>#{escaped}</link></item>"
+        end)
+
+      Bypass.expect_once(
+        bypass,
+        "GET",
+        "/api",
+        &Plug.Conn.resp(&1, 200, "<rss><channel>#{items}</channel></rss>")
+      )
+
+      assert {:ok, results} = Newznab.search(build_config(bypass), "Fixture")
+      assert Enum.map(results, & &1.download_url) == urls
+    end
+
     test "successfully searches and parses results" do
       bypass = Bypass.open()
 

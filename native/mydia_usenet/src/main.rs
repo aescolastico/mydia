@@ -15,6 +15,12 @@ use std::{collections::HashMap, sync::Arc};
 use tokio::sync::{Mutex, RwLock};
 use usenet_dl::{DownloadId, DownloadOptions, Event, Status, UsenetDownloader};
 
+mod api_error;
+use api_error::{ApiResult, failure, invalid_input};
+
+#[cfg(test)]
+mod api_tests;
+
 #[derive(Clone, Copy)]
 struct Stage {
     name: &'static str,
@@ -28,15 +34,6 @@ struct Host {
     stages: Arc<RwLock<HashMap<i64, Stage>>>,
     mutations: Arc<Mutex<()>>,
     download_root: std::path::PathBuf,
-}
-type ApiResult = Result<Json<Value>, (StatusCode, Json<Value>)>;
-fn failure(_: impl std::fmt::Display) -> (StatusCode, Json<Value>) {
-    (
-        StatusCode::CONFLICT,
-        Json(
-            json!({"error":"Engine operation failed; check provider connectivity, available space and download state"}),
-        ),
-    )
 }
 
 #[tokio::main]
@@ -151,6 +148,8 @@ struct Add {
     nzb: String,
     name: String,
     download_id: String,
+    #[serde(default)]
+    replace_failed_id: Option<String>,
 }
 fn valid_download_id(id: &str) -> bool {
     id.len() == 36
@@ -166,10 +165,16 @@ fn valid_download_id(id: &str) -> bool {
 async fn add(State(host): State<Host>, Json(input): Json<Add>) -> ApiResult {
     let _guard = host.mutations.lock().await;
     if input.name.is_empty() || input.name.contains(['/', '\\']) {
-        return Err(failure("invalid name"));
+        return Err(invalid_input(
+            "invalid_name",
+            "Download title is empty or contains a path separator",
+        ));
     }
     if !valid_download_id(&input.download_id) {
-        return Err(failure("invalid download identity"));
+        return Err(invalid_input(
+            "invalid_download_id",
+            "A valid Mydia download UUID is required",
+        ));
     }
     let workspace = host.download_root.join(&input.download_id);
     let hash = format!("{:x}", Sha256::digest(input.nzb.as_bytes()));
@@ -182,18 +187,43 @@ async fn add(State(host): State<Host>, Json(input): Json<Add>) -> ApiResult {
         .into_iter()
         .find(|row| row.nzb_hash.as_deref() == Some(hash.as_str()))
     {
-        if host
+        let owner = host
             .engine
             .db
             .workspace(DownloadId(row.id))
             .await
-            .map_err(failure)?
-            .as_ref()
-            != Some(&workspace)
-        {
-            return Err(failure("download already belongs to another acquisition"));
+            .map_err(failure)?;
+        if owner.as_ref() == Some(&workspace) {
+            return Ok(Json(json!({"id":row.id.to_string()})));
         }
-        return Ok(Json(json!({"id":row.id.to_string()})));
+        let state = Status::from_i32(row.status);
+        if state == Status::Failed
+            && input.replace_failed_id.as_deref() == Some(row.id.to_string().as_str())
+        {
+            // Mydia confirmed there is no tracked owner. Only this exact failed
+            // job may be retired, while holding the same lock as resume/remove.
+            // Preserve its files; the replacement gets its own UUID workspace.
+            host.engine
+                .remove(DownloadId(row.id), false)
+                .await
+                .map_err(failure)?;
+            host.stages.write().await.remove(&row.id);
+        } else {
+            let owner_id = owner
+                .as_ref()
+                .and_then(|path| path.file_name())
+                .and_then(|name| name.to_str())
+                .filter(|id| valid_download_id(id));
+            return Err((
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "code": "acquisition_conflict",
+                    "error": "This NZB already belongs to another download; remove that download before grabbing it again",
+                    "existing_id": row.id.to_string(), "owner_download_id": owner_id,
+                    "state": state
+                })),
+            ));
+        }
     }
     let id = host
         .engine

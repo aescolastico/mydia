@@ -19,16 +19,39 @@ defmodule Mydia.Downloads.Client.Usenet do
 
   def add_torrent(config, {:file, content}, opts) when is_binary(content) do
     name = (opts[:title] || "Mydia release") |> String.replace(~r{[/\\]}, "_")
+    payload = %{nzb: content, name: name, download_id: opts[:download_id]}
 
-    with {:ok, %{"id" => id}} <-
-           request(config, :post, "/downloads",
-             json: %{nzb: content, name: name, download_id: opts[:download_id]}
-           ),
+    with {:ok, %{"id" => id}} <- submit(config, payload),
          do: {:ok, id}
   end
 
   def add_torrent(_config, _input, _opts),
     do: {:error, Error.invalid_config("Expected NZB content from Mydia's indexer")}
+
+  defp submit(config, payload) do
+    case request(config, :post, "/downloads", json: payload) do
+      {:error,
+       %Error{
+         details:
+           %{"code" => "acquisition_conflict", "state" => "failed", "existing_id" => id} = details
+       }} = conflict
+      when is_binary(id) ->
+        if Mydia.Downloads.Usenet.Recovery.untracked_acquisition?(
+             id,
+             details["owner_download_id"]
+           ) do
+          # The engine rechecks the exact conflicting job and its failed state
+          # under its mutation lock. Keep the old files; the new UUID owns a
+          # fresh workspace. Retry once, never recursively discard conflicts.
+          request(config, :post, "/downloads", json: Map.put(payload, :replace_failed_id, id))
+        else
+          conflict
+        end
+
+      result ->
+        result
+    end
+  end
 
   @impl true
   def get_status(config, id) do
@@ -78,8 +101,19 @@ defmodule Mydia.Downloads.Client.Usenet do
       {:ok, %{status: 404}} ->
         {:error, Error.not_found("Download not found")}
 
-      {:ok, _} ->
-        {:error, Error.api_error("Native Usenet operation could not complete")}
+      {:ok, %{status: status, body: %{"code" => code, "error" => message} = body}}
+      when is_binary(code) and is_binary(message) ->
+        details =
+          body
+          |> Map.take(["code", "existing_id", "owner_download_id", "state"])
+          |> Map.put("status", status)
+
+        {:error, Error.api_error(message, details)}
+
+      {:ok, %{status: status}} ->
+        # Framework errors can echo request content. Retain the HTTP status,
+        # never an unstructured response that may contain an NZB password.
+        {:error, Error.api_error("Native Usenet request failed (HTTP #{status})")}
 
       {:error, _} ->
         {:error, Error.connection_failed("Native Usenet client is starting or unavailable")}

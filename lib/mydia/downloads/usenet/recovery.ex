@@ -4,6 +4,23 @@ defmodule Mydia.Downloads.Usenet.Recovery do
   alias Mydia.Downloads.{Download, Queue, Usenet}
   alias Mydia.Repo
 
+  @doc "Checks both the native job link and its workspace owner before replacing an orphan."
+  def untracked_acquisition?(client_id, owner_id) when is_binary(client_id) do
+    linked =
+      from d in Download,
+        where: d.download_client == ^Usenet.name() and d.download_client_id == ^client_id
+
+    # A grab can have allocated its workspace but not yet saved the client ID.
+    # That in-flight owner must also prevent another acquisition taking over.
+    tracked =
+      case Ecto.UUID.cast(owner_id) do
+        {:ok, id} -> or_where(linked, [d], d.id == ^id)
+        :error -> linked
+      end
+
+    not Repo.exists?(tracked)
+  end
+
   def delete_failed(download) do
     if download.download_client == Usenet.name() do
       Repo.transaction(fn -> delete_and_schedule(download) end)
