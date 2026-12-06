@@ -21,6 +21,12 @@ defmodule Mydia.Downloads.FailureRecovery do
   @identity_version 1
   @pending_states ~w(available scheduled executing retryable suspended)
 
+  @doc "Restores lifecycle handoffs before deciding which retained failures need recovery."
+  def reconcile_all(now) do
+    Lifecycle.reconcile()
+    reconcile(now)
+  end
+
   @doc "Reconciles both new failures and retained issues from earlier releases."
   def reconcile(now \\ DateTime.utc_now()) do
     eligible_query()

@@ -215,8 +215,6 @@ defmodule Mydia.Jobs.DownloadMonitor do
       with_download(grab, :stale_grab, [], &handle_stale_grab/1)
     end)
 
-    Mydia.Downloads.FailureRecovery.reconcile(now)
-
     # Track progress / flag stalled downloads. Grace minutes are read from each
     # download's configured client (DB or runtime config) — cached per poll.
     grace_map = Settings.download_client_grace_map()
@@ -236,7 +234,7 @@ defmodule Mydia.Jobs.DownloadMonitor do
     # scan on this pass rather than the next one.
     external_scan = ExternalTorrents.refresh()
 
-    Mydia.Downloads.Lifecycle.reconcile()
+    Mydia.Downloads.FailureRecovery.reconcile_all(now)
 
     # Detect completed downloads for which no full import is pending or running.
     # Large SMB copies can legitimately run for longer than the age threshold.
