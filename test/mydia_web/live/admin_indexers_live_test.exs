@@ -924,6 +924,7 @@ defmodule MydiaWeb.AdminIndexersLiveTest do
 
       fs_env_vars = ~w(
         FLARESOLVERR_URL FLARESOLVERR_ENABLED FLARESOLVERR_TIMEOUT FLARESOLVERR_MAX_TIMEOUT
+        FLARESOLVERR_BUILT_IN FLARESOLVERR_BUILT_IN_PORT
       )
 
       Enum.each(fs_env_vars, &System.delete_env/1)
@@ -971,7 +972,7 @@ defmodule MydiaWeb.AdminIndexersLiveTest do
       assert has_element?(view, "#flaresolverr-panel .badge", "ENV")
     end
 
-    test "Edit opens a modal form with the four config fields", %{conn: conn} do
+    test "Edit opens a modal form with external and built-in settings", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/admin/indexers")
 
       view
@@ -981,6 +982,36 @@ defmodule MydiaWeb.AdminIndexersLiveTest do
       assert has_element?(view, "#flaresolverr-form")
       assert has_element?(view, ~s{#flaresolverr-form input[name="flaresolverr[url]"]})
       assert has_element?(view, ~s{#flaresolverr-form input[name="flaresolverr[timeout]"]})
+      assert has_element?(view, ~s{#flaresolverr-form input[name="flaresolverr[built_in]"]})
+      assert has_element?(view, ~s{#flaresolverr-form input[name="flaresolverr[built_in_port]"]})
+    end
+
+    test "built-in settings save without an external URL and the row agrees with the client", %{
+      conn: conn
+    } do
+      bypass = Bypass.open()
+      expect_flaresolverr_ok(bypass)
+      {:ok, view, _html} = live(conn, ~p"/admin/indexers")
+      view |> element(~s{button[phx-click="edit_flaresolverr"]}) |> render_click()
+
+      view
+      |> form("#flaresolverr-form",
+        flaresolverr: %{
+          enabled: "true",
+          built_in: "true",
+          built_in_port: to_string(bypass.port),
+          url: "",
+          timeout: "60000",
+          max_timeout: "120000"
+        }
+      )
+      |> render_submit()
+
+      refute has_element?(view, "#flaresolverr-form")
+      assert Settings.get_config_setting_by_key("flaresolverr.built_in").value == "true"
+      assert Mydia.Indexers.FlareSolverr.config().url == "http://127.0.0.1:#{bypass.port}"
+      assert has_element?(view, "#flaresolverr-panel", "Built-in")
+      await_mount_status(view)
     end
 
     test "saving the modal form upserts the settings", %{conn: conn} do

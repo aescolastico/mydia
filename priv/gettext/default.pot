@@ -184,7 +184,7 @@ msgstr ""
 #: lib/mydia_web/live/admin_duplicates_live/review_components.ex:123
 #: lib/mydia_web/live/admin_import_lists_live/modal_components.ex:207
 #: lib/mydia_web/live/admin_import_lists_live/modal_components.ex:297
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:167
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:187
 #: lib/mydia_web/live/admin_indexers_live/library_browser_components.ex:199
 #: lib/mydia_web/live/admin_indexers_live/library_config_components.ex:106
 #: lib/mydia_web/live/admin_indexers_live/login_components.ex:90
@@ -670,7 +670,7 @@ msgstr ""
 #: lib/mydia_web/live/admin_import_lists_live/labels.ex:50
 #: lib/mydia_web/live/admin_indexers_live/components.ex:502
 #: lib/mydia_web/live/admin_indexers_live/components.ex:539
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:212
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:232
 #: lib/mydia_web/live/admin_system_live/index.ex:96
 #: lib/mydia_web/live/import_media_live/match_search_modal.ex:144
 #: lib/mydia_web/live/media_live/show/audio_track_components.ex:59
@@ -1223,7 +1223,7 @@ msgstr ""
 
 #: lib/mydia_web/live/admin_download_clients_live/built_in_form_components.ex:579
 #: lib/mydia_web/live/admin_import_lists_live/modal_components.ex:210
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:169
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:189
 #: lib/mydia_web/live/admin_indexers_live/library_browser_components.ex:201
 #: lib/mydia_web/live/admin_indexers_live/library_config_components.ex:122
 #: lib/mydia_web/live/admin_storage_backends_live/components.ex:166
@@ -3368,7 +3368,7 @@ msgstr ""
 msgid "Checking that your indexers are enabled"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:211
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:231
 #: lib/mydia_web/live/dashboard_live/health_components.ex:159
 #: lib/mydia_web/status_labels.ex:166
 #, elixir-autogen, elixir-format
@@ -4675,7 +4675,7 @@ msgstr ""
 #: lib/mydia_web/live/admin_download_clients_live/components.ex:110
 #: lib/mydia_web/live/admin_import_lists_live/components.ex:169
 #: lib/mydia_web/live/admin_indexers_live/components.ex:222
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:83
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:86
 #: lib/mydia_web/live/admin_library_paths_live/components.ex:146
 #: lib/mydia_web/live/admin_media_servers_live/components.ex:189
 #: lib/mydia_web/live/admin_path_mappings_live/components.ex:63
@@ -5511,7 +5511,7 @@ msgstr ""
 #: lib/mydia_web/live/admin_download_clients_live/components.ex:219
 #: lib/mydia_web/live/admin_indexers_live/components.ex:498
 #: lib/mydia_web/live/admin_indexers_live/components.ex:537
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:209
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:229
 #: lib/mydia_web/live/admin_system_live/components.ex:97
 #, elixir-autogen, elixir-format
 msgid "Healthy"
@@ -12384,7 +12384,7 @@ msgstr ""
 msgid "%{name} re-approved. Its newly requested capabilities are now granted."
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/index.ex:564
+#: lib/mydia_web/live/admin_indexers_live/index.ex:568
 #, elixir-autogen, elixir-format
 msgid "%{name} removed"
 msgstr ""
@@ -13317,7 +13317,7 @@ msgstr ""
 msgid "Base URL"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/index.ex:299
+#: lib/mydia_web/live/admin_indexers_live/index.ex:303
 #, elixir-autogen, elixir-format
 msgid "Base URL and API Key are required to fetch indexers"
 msgstr ""
@@ -13415,6 +13415,7 @@ msgstr ""
 
 #: lib/mydia_web/live/admin_custom_formats_live/components.ex:39
 #: lib/mydia_web/live/admin_indexers_live/cardigann_engine_components.ex:281
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:47
 #: lib/mydia_web/live/admin_indexers_live/search_stats_components.ex:150
 #: lib/mydia_web/status_labels.ex:182
 #, elixir-autogen, elixir-format
@@ -13718,7 +13719,7 @@ msgstr ""
 msgid "Cloudflare bypass for protected indexers (not configured)"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:116
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:119
 #, elixir-autogen, elixir-format
 msgid "Cloudflare bypass proxy"
 msgstr ""
@@ -13776,7 +13777,7 @@ msgstr ""
 msgid "Configuration - Duplicates"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/index.ex:29
+#: lib/mydia_web/live/admin_indexers_live/index.ex:30
 #, elixir-autogen, elixir-format
 msgid "Configuration - Indexers"
 msgstr ""
@@ -13836,12 +13837,12 @@ msgstr ""
 msgid "Configuration - Trash"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/index.ex:660
+#: lib/mydia_web/live/admin_indexers_live/index.ex:664
 #, elixir-autogen, elixir-format
 msgid "Configuration saved for %{name}"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/index.ex:899
+#: lib/mydia_web/live/admin_indexers_live/index.ex:905
 #, elixir-autogen, elixir-format
 msgid "Configuration saved successfully"
 msgstr ""
@@ -13967,14 +13968,14 @@ msgstr ""
 msgid "Connection Details"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:216
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:236
 #, elixir-autogen, elixir-format
 msgid "Connection error: %{reason}"
 msgstr ""
 
 #: lib/mydia_web/live/admin_download_clients_live/index.ex:293
 #: lib/mydia_web/live/admin_download_clients_live/index.ex:373
-#: lib/mydia_web/live/admin_indexers_live/index.ex:403
+#: lib/mydia_web/live/admin_indexers_live/index.ex:407
 #, elixir-autogen, elixir-format
 msgid "Connection failed: %{error}"
 msgstr ""
@@ -14001,12 +14002,12 @@ msgid "Connection successful! RPC Version: %{version}"
 msgstr ""
 
 #: lib/mydia_web/live/admin_download_clients_live/index.ex:431
-#: lib/mydia_web/live/admin_indexers_live/index.ex:394
+#: lib/mydia_web/live/admin_indexers_live/index.ex:398
 #, elixir-autogen, elixir-format
 msgid "Connection successful! Version: %{version}"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:223
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:243
 #, elixir-autogen, elixir-format
 msgid "Connection timed out"
 msgstr ""
@@ -14026,7 +14027,7 @@ msgstr ""
 msgid "Convert to database-managed"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/index.ex:184
+#: lib/mydia_web/live/admin_indexers_live/index.ex:188
 #, elixir-autogen, elixir-format
 msgid "Converting runtime indexer to database-managed configuration"
 msgstr ""
@@ -14434,7 +14435,7 @@ msgstr ""
 #: lib/mydia_web/live/admin_download_clients_live/components.ex:78
 #: lib/mydia_web/live/admin_indexers_live/components.ex:175
 #: lib/mydia_web/live/admin_indexers_live/components.ex:271
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:50
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:53
 #: lib/mydia_web/live/admin_plugins_live/sources_component.ex:130
 #: lib/mydia_web/live/admin_settings_live/components.ex:224
 #: lib/mydia_web/live/admin_subtitle_providers_live/components.ex:62
@@ -14772,8 +14773,8 @@ msgstr ""
 #: lib/mydia_web/live/admin_download_clients_live/download_client_modal_components.ex:207
 #: lib/mydia_web/live/admin_import_lists_live/modal_components.ex:198
 #: lib/mydia_web/live/admin_indexers_live/components.ex:175
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:50
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:133
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:53
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:136
 #: lib/mydia_web/live/admin_indexers_live/modal_components.ex:74
 #: lib/mydia_web/live/admin_media_servers_live/media_server_modal_components.ex:45
 #: lib/mydia_web/live/admin_settings_live/components.ex:224
@@ -14793,7 +14794,7 @@ msgstr ""
 msgid "Engine:"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/index.ex:707
+#: lib/mydia_web/live/admin_indexers_live/index.ex:711
 #, elixir-autogen, elixir-format
 msgid "Enter a FlareSolverr URL to test."
 msgstr ""
@@ -15116,7 +15117,7 @@ msgstr ""
 msgid "Failed to reset password"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/index.ex:775
+#: lib/mydia_web/live/admin_indexers_live/index.ex:781
 #, elixir-autogen, elixir-format
 msgid "Failed to save FlareSolverr settings"
 msgstr ""
@@ -15161,7 +15162,7 @@ msgstr ""
 msgid "Failed to start watched sync for %{name}"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/index.ex:488
+#: lib/mydia_web/live/admin_indexers_live/index.ex:492
 #, elixir-autogen, elixir-format
 msgid "Failed to test connection: %{reason}"
 msgstr ""
@@ -15345,7 +15346,7 @@ msgstr ""
 msgid "Fix the cause, then switch to Built-in and back to Prowlarr-based to try again."
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/index.ex:414
+#: lib/mydia_web/live/admin_indexers_live/index.ex:418
 #, elixir-autogen, elixir-format
 msgid "Fix the highlighted errors before testing the connection"
 msgstr ""
@@ -15375,12 +15376,12 @@ msgstr ""
 msgid "FlareSolverr enabled for %{name}"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:126
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:129
 #, elixir-autogen, elixir-format
 msgid "FlareSolverr is a local proxy that solves Cloudflare challenges so Mydia can reach protected indexers. Configure the connection here, then enable Cloudflare bypass per-indexer in the list."
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:90
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:93
 #, elixir-autogen, elixir-format
 msgid "FlareSolverr is unavailable."
 msgstr ""
@@ -15467,7 +15468,7 @@ msgstr ""
 msgid "Guest"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:221
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:241
 #, elixir-autogen, elixir-format
 msgid "HTTP error: %{status}"
 msgstr ""
@@ -15630,27 +15631,27 @@ msgstr ""
 msgid "Indexer Selection"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/index.ex:444
+#: lib/mydia_web/live/admin_indexers_live/index.ex:448
 #, elixir-autogen, elixir-format
 msgid "Indexer connection failed: %{error}"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/index.ex:430
+#: lib/mydia_web/live/admin_indexers_live/index.ex:434
 #, elixir-autogen, elixir-format
 msgid "Indexer connection successful! Version: %{version}"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/index.ex:258
+#: lib/mydia_web/live/admin_indexers_live/index.ex:262
 #, elixir-autogen, elixir-format
 msgid "Indexer deleted successfully"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/index.ex:448
+#: lib/mydia_web/live/admin_indexers_live/index.ex:452
 #, elixir-autogen, elixir-format
 msgid "Indexer not found"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/index.ex:237
+#: lib/mydia_web/live/admin_indexers_live/index.ex:241
 #, elixir-autogen, elixir-format
 msgid "Indexer saved successfully"
 msgstr ""
@@ -16108,7 +16109,7 @@ msgstr ""
 msgid "Max Concurrent Transfers"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:152
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:172
 #, elixir-autogen, elixir-format
 msgid "Max Timeout (ms)"
 msgstr ""
@@ -16410,7 +16411,7 @@ msgstr ""
 msgid "No Approved requests found."
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/index.ex:684
+#: lib/mydia_web/live/admin_indexers_live/index.ex:688
 #, elixir-autogen, elixir-format
 msgid "No FlareSolverr URL configured. Click Edit to set one."
 msgstr ""
@@ -16749,7 +16750,7 @@ msgstr ""
 msgid "Not a valid FlareSolverr URL. Use the form http://flaresolverr:8191."
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:226
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:246
 #, elixir-autogen, elixir-format
 msgid "Not a valid http(s) URL"
 msgstr ""
@@ -16765,7 +16766,7 @@ msgstr ""
 msgid "Not analyzed"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:224
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:244
 #, elixir-autogen, elixir-format
 msgid "Not configured"
 msgstr ""
@@ -17848,7 +17849,7 @@ msgstr ""
 msgid "Retest"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/index.ex:115
+#: lib/mydia_web/live/admin_indexers_live/index.ex:119
 #, elixir-autogen, elixir-format
 msgid "Retest failed unexpectedly"
 msgstr ""
@@ -18231,7 +18232,7 @@ msgstr ""
 msgid "Server, database and service health"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:225
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:245
 #, elixir-autogen, elixir-format
 msgid "Service is disabled"
 msgstr ""
@@ -18574,7 +18575,7 @@ msgstr ""
 msgid "Sync failed: Unexpected HTTP status: %{status}"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/index.ex:857
+#: lib/mydia_web/live/admin_indexers_live/index.ex:863
 #, elixir-autogen, elixir-format
 msgid "Sync started - this may take a few minutes..."
 msgstr ""
@@ -18710,7 +18711,7 @@ msgstr ""
 
 #: lib/mydia_web/live/admin_download_clients_live/download_client_modal_components.ex:401
 #: lib/mydia_web/live/admin_indexers_live/components.ex:214
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:77
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:80
 #: lib/mydia_web/live/admin_indexers_live/library_config_components.ex:118
 #: lib/mydia_web/live/admin_indexers_live/modal_components.ex:347
 #: lib/mydia_web/live/admin_media_servers_live/media_server_modal_components.ex:201
@@ -18739,7 +18740,7 @@ msgstr ""
 msgid "Test connection"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/index.ex:88
+#: lib/mydia_web/live/admin_indexers_live/index.ex:92
 #, elixir-autogen, elixir-format
 msgid "Test failed"
 msgstr ""
@@ -19060,7 +19061,7 @@ msgstr ""
 msgid "Time"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:146
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:166
 #, elixir-autogen, elixir-format
 msgid "Timeout (ms)"
 msgstr ""
@@ -19210,7 +19211,7 @@ msgstr ""
 msgid "Two-factor code"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:139
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:159
 #, elixir-autogen, elixir-format
 msgid "URL"
 msgstr ""
@@ -19231,7 +19232,7 @@ msgid "URL Scheme"
 msgstr ""
 
 #: lib/mydia_web/live/admin_download_clients_live/index.ex:454
-#: lib/mydia_web/live/admin_indexers_live/index.ex:971
+#: lib/mydia_web/live/admin_indexers_live/index.ex:977
 #, elixir-autogen, elixir-format
 msgid "Unable to check health"
 msgstr ""
@@ -19249,7 +19250,7 @@ msgstr ""
 #: lib/mydia_web/live/admin_download_clients_live/components.ex:220
 #: lib/mydia_web/live/admin_indexers_live/components.ex:500
 #: lib/mydia_web/live/admin_indexers_live/components.ex:538
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:210
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:230
 #: lib/mydia_web/live/admin_system_live/components.ex:98
 #, elixir-autogen, elixir-format
 msgid "Unhealthy"
@@ -20033,7 +20034,7 @@ msgstr ""
 msgid "reacts to %{events}"
 msgstr ""
 
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:190
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:210
 #, elixir-autogen, elixir-format
 msgid "read-only (set via environment)"
 msgstr ""
@@ -20126,8 +20127,8 @@ msgstr ""
 #: lib/mydia_web/live/admin_dashboard_live/components.ex:494
 #: lib/mydia_web/live/admin_dashboard_live/components.ex:527
 #: lib/mydia_web/live/admin_indexers_live/flaresolverr_messages.ex:32
-#: lib/mydia_web/live/admin_indexers_live/index.ex:387
-#: lib/mydia_web/live/admin_indexers_live/index.ex:424
+#: lib/mydia_web/live/admin_indexers_live/index.ex:391
+#: lib/mydia_web/live/admin_indexers_live/index.ex:428
 #: lib/mydia_web/live/admin_subtitle_providers_live/components.ex:285
 #, elixir-autogen, elixir-format
 msgid "unknown"
@@ -20709,7 +20710,7 @@ msgid "Episodes"
 msgstr ""
 
 #: lib/mydia_web/live/admin_indexers_live/components.ex:353
-#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:164
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:184
 #, elixir-autogen, elixir-format
 msgctxt "verb"
 msgid "Test"
@@ -22228,4 +22229,19 @@ msgstr ""
 #: lib/mydia_web/live/admin_download_clients_live/built_in_form_components.ex:180
 #, elixir-autogen, elixir-format
 msgid "Keep free (GB)"
+msgstr ""
+
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:153
+#, elixir-autogen, elixir-format
+msgid "Built-in port"
+msgstr ""
+
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:147
+#, elixir-autogen, elixir-format
+msgid "The Docker image includes FlareSolverr. Save with Enabled checked to start it. The external URL is ignored in built-in mode."
+msgstr ""
+
+#: lib/mydia_web/live/admin_indexers_live/flaresolverr_components.ex:142
+#, elixir-autogen, elixir-format
+msgid "Use built-in FlareSolverr"
 msgstr ""

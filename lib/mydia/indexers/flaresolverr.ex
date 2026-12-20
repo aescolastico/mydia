@@ -295,7 +295,7 @@ defmodule Mydia.Indexers.FlareSolverr do
         {:ok,
          %{
            enabled: Map.get(config, :enabled, false) || false,
-           url: Map.get(config, :url),
+           url: Mydia.Config.Schema.FlareSolverr.effective_url(config),
            timeout: Map.get(config, :timeout) || 60_000,
            max_timeout: Map.get(config, :max_timeout) || 120_000,
            max_concurrent_requests: Map.get(config, :max_concurrent_requests) || 1

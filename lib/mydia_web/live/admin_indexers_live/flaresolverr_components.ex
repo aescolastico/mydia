@@ -43,6 +43,9 @@ defmodule MydiaWeb.AdminIndexersLive.FlareSolverrComponents do
             <% end %>
           </:descriptor>
           <:badges>
+            <span :if={flaresolverr.built_in} class="badge badge-sm badge-outline">
+              {gettext("Built-in")}
+            </span>
             <span class={[
               "badge badge-sm badge-outline",
               if(flaresolverr.enabled, do: "badge-success", else: "badge-ghost")
@@ -95,7 +98,7 @@ defmodule MydiaWeb.AdminIndexersLive.FlareSolverrComponents do
   @doc """
   Renders the FlareSolverr edit modal.
 
-  An `admin_modal` form (`Save` / `Cancel` / `Test`) over the four
+  An `admin_modal` form (`Save` / `Cancel` / `Test`) over the six
   `flaresolverr.*` fields. Each field shows its ENV/DB/Default source; env-sourced
   fields render disabled (read-only) since environment variables win at runtime.
   `Test` probes the URL currently in the form, saved or not, regardless of the
@@ -133,6 +136,23 @@ defmodule MydiaWeb.AdminIndexersLive.FlareSolverrComponents do
           label={gettext("Enabled")}
           type="checkbox"
           source={@sources["flaresolverr.enabled"]}
+        />
+        <.fs_modal_field
+          field={@form[:built_in]}
+          label={gettext("Use built-in FlareSolverr")}
+          type="checkbox"
+          source={@sources["flaresolverr.built_in"]}
+        />
+        <p class="text-sm text-base-content/70 mb-4">
+          {gettext(
+            "The Docker image includes FlareSolverr. Save with Enabled checked to start it. The external URL is ignored in built-in mode."
+          )}
+        </p>
+        <.fs_modal_field
+          field={@form[:built_in_port]}
+          label={gettext("Built-in port")}
+          type="number"
+          source={@sources["flaresolverr.built_in_port"]}
         />
         <.fs_modal_field
           field={@form[:url]}

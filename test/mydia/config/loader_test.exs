@@ -1402,6 +1402,33 @@ defmodule Mydia.Config.LoaderTest do
 
       assert config.flaresolverr.max_concurrent_requests == 3
     end
+
+    test "built-in FlareSolverr can be enabled from the environment without a URL" do
+      vars =
+        ~w(FLARESOLVERR_ENABLED FLARESOLVERR_BUILT_IN FLARESOLVERR_BUILT_IN_PORT FLARESOLVERR_URL)
+
+      original = Map.new(vars, &{&1, System.get_env(&1)})
+
+      on_exit(fn ->
+        Enum.each(original, fn
+          {key, nil} -> System.delete_env(key)
+          {key, value} -> System.put_env(key, value)
+        end)
+      end)
+
+      System.put_env("FLARESOLVERR_ENABLED", "true")
+      System.put_env("FLARESOLVERR_BUILT_IN", "true")
+      System.put_env("FLARESOLVERR_BUILT_IN_PORT", "18191")
+      System.delete_env("FLARESOLVERR_URL")
+
+      assert {:ok, config} = Loader.load(config_file: "nonexistent.yml", sources: [:env])
+      assert config.flaresolverr.built_in
+      assert config.flaresolverr.built_in_port == 18_191
+      assert config.flaresolverr.url == nil
+
+      System.put_env("FLARESOLVERR_BUILT_IN", "typo")
+      assert {:error, _} = Loader.load(config_file: "nonexistent.yml", sources: [:env])
+    end
   end
 
   describe "reload/0" do

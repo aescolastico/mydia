@@ -404,7 +404,22 @@ COPY --from=cwasm /out/ /
 # links against the builder's libcrypto, ncurses and libstdc++. The tag floats
 # within the minor so security patches still arrive. See the builder stage for
 # why a musl 1.2.6 base needs OTP 29.1 or later.
-FROM alpine:3.24
+# Optional managed service. Keep Python, Chromium and its driver on the same
+# Alpine release as Mydia; copying the upstream Debian image's binaries into
+# this musl image would not work. Source pinned to FlareSolverr v3.5.0.
+FROM alpine:3.24 AS flaresolverr
+RUN apk add --no-cache python3 py3-pip py3-psutil chromium chromium-chromedriver \
+    xvfb xauth font-dejavu ca-certificates
+ADD https://github.com/FlareSolverr/FlareSolverr/archive/d8b22b9798e17fce7122d2c3f95651268b376dd1.tar.gz /tmp/flaresolverr.tar.gz
+RUN mkdir -p /opt/flaresolverr && \
+    tar -xzf /tmp/flaresolverr.tar.gz --strip-components=1 -C /opt/flaresolverr && \
+    python3 -m venv --system-site-packages /opt/flaresolverr/venv && \
+    /opt/flaresolverr/venv/bin/pip install --no-cache-dir -r /opt/flaresolverr/requirements.txt && \
+    rm /tmp/flaresolverr.tar.gz
+COPY docker/flaresolverr-launcher.py /usr/local/bin/mydia-flaresolverr
+RUN chmod 755 /usr/local/bin/mydia-flaresolverr
+
+FROM flaresolverr AS runtime
 
 # Database type: sqlite (default) or postgres
 # This argument is only used for image labels - the actual adapter is already compiled
@@ -485,6 +500,7 @@ RUN chmod 755 /usr/local/bin/vpn-preflight
 
 # Create necessary directories with proper permissions
 RUN mkdir -p /app /config /data /media && \
+    cp /usr/bin/chromedriver /app/chromedriver && \
     chown -R mydia:mydia /app /config /data /media
 
 # Set working directory

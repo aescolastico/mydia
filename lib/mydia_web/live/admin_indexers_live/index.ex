@@ -3,6 +3,7 @@ defmodule MydiaWeb.AdminIndexersLive.Index do
 
   alias Mydia.{Indexers, Settings}
   alias Mydia.Settings.IndexerConfig
+  alias Mydia.Indexers.FlareSolverr.Settings, as: FlareSolverrSettings
   alias Mydia.Indexers.Health, as: IndexerHealth
   alias Mydia.Indexers.{CardigannFeatureFlags, FlareSolverr}
 
@@ -31,7 +32,10 @@ defmodule MydiaWeb.AdminIndexersLive.Index do
      |> assign(:flaresolverr_status, %{configured: false, status: :loading})
      |> assign(:show_flaresolverr_modal, false)
      |> assign(:flaresolverr_sources, %{})
-     |> assign(:flaresolverr_form, to_form(flaresolverr_changeset(%{}), as: :flaresolverr))
+     |> assign(
+       :flaresolverr_form,
+       to_form(FlareSolverrSettings.changeset(%{}), as: :flaresolverr)
+     )
      |> init_library_assigns()
      |> assign(:retesting_paused, MapSet.new())
      |> load_data()
@@ -713,10 +717,12 @@ defmodule MydiaWeb.AdminIndexersLive.Index do
 
   @impl true
   def handle_event("edit_flaresolverr", _params, socket) do
-    {values, sources} = flaresolverr_values_and_sources()
+    {values, sources} = FlareSolverrSettings.values_and_sources()
 
     params = %{
       "enabled" => values.enabled,
+      "built_in" => values.built_in,
+      "built_in_port" => values.built_in_port,
       "url" => values.url,
       "timeout" => values.timeout,
       "max_timeout" => values.max_timeout
@@ -728,7 +734,7 @@ defmodule MydiaWeb.AdminIndexersLive.Index do
      |> assign(:flaresolverr_sources, sources)
      |> assign(
        :flaresolverr_form,
-       to_form(flaresolverr_changeset(params, sources), as: :flaresolverr)
+       to_form(FlareSolverrSettings.changeset(params, sources), as: :flaresolverr)
      )}
   end
 
@@ -736,7 +742,7 @@ defmodule MydiaWeb.AdminIndexersLive.Index do
   def handle_event("validate_flaresolverr", %{"flaresolverr" => params}, socket) do
     changeset =
       params
-      |> flaresolverr_changeset(socket.assigns.flaresolverr_sources)
+      |> FlareSolverrSettings.changeset(socket.assigns.flaresolverr_sources)
       |> Map.put(:action, :validate)
 
     {:noreply, assign(socket, :flaresolverr_form, to_form(changeset, as: :flaresolverr))}
@@ -746,9 +752,9 @@ defmodule MydiaWeb.AdminIndexersLive.Index do
   def handle_event("save_flaresolverr", %{"flaresolverr" => params}, socket) do
     sources = socket.assigns.flaresolverr_sources
 
-    case Ecto.Changeset.apply_action(flaresolverr_changeset(params, sources), :insert) do
+    case Ecto.Changeset.apply_action(FlareSolverrSettings.changeset(params, sources), :insert) do
       {:ok, data} ->
-        case persist_flaresolverr(data, sources, socket.assigns.current_user.id) do
+        case FlareSolverrSettings.persist(data, sources, socket.assigns.current_user.id) do
           :ok ->
             # Reload first so the freshly-saved values are live before load_data and
             # the status probe read the cached runtime config.
@@ -1008,110 +1014,19 @@ defmodule MydiaWeb.AdminIndexersLive.Index do
 
   ## FlareSolverr global config (row + edit modal)
 
-  @flaresolverr_specs [
-    {:enabled, "FLARESOLVERR_ENABLED", "flaresolverr.enabled", :boolean},
-    {:url, "FLARESOLVERR_URL", "flaresolverr.url", :string},
-    {:timeout, "FLARESOLVERR_TIMEOUT", "flaresolverr.timeout", :integer},
-    {:max_timeout, "FLARESOLVERR_MAX_TIMEOUT", "flaresolverr.max_timeout", :integer}
-  ]
-
-  # Single source of truth: derive the cast types from the specs above.
-  @flaresolverr_types Map.new(@flaresolverr_specs, fn {field, _env, _key, type} ->
-                        {field, type}
-                      end)
-
   defp assign_flaresolverr(socket) do
-    {values, sources} = flaresolverr_values_and_sources()
+    {values, sources} = FlareSolverrSettings.values_and_sources()
+    url = Mydia.Config.Schema.FlareSolverr.effective_url(values)
 
     summary = %{
       enabled: values.enabled || false,
-      url: values.url,
-      configured: is_binary(values.url) and values.url != "",
+      built_in: values.built_in,
+      url: url,
+      configured: is_binary(url) and url != "",
       env?: Enum.any?(Map.values(sources), &(&1 == :env))
     }
 
     assign(socket, :flaresolverr, summary)
-  end
-
-  # Returns `{values, sources}` for the four flaresolverr.* keys.
-  #
-  # Values come only from the merged runtime config, which is the same thing
-  # `Mydia.Indexers.FlareSolverr.get_config/0` reads. `all_db` is consulted to
-  # label a field ENV / DB / Default and for nothing else.
-  #
-  # A second reader here is precisely how the row's Enabled badge came to
-  # contradict the client's "FlareSolverr is disabled": the badge read the
-  # ConfigSetting rows while the client read the cached merged config, and the
-  # two disagreed for as long as the database layer was being dropped at boot.
-  # Reading rows for values again would reintroduce that class of bug even
-  # though the underlying boot defect is fixed.
-  defp flaresolverr_values_and_sources do
-    config = Settings.get_runtime_config()
-    fs = config.flaresolverr || %Mydia.Config.Schema.FlareSolverr{}
-    all_db = Settings.list_config_settings() |> Map.new(&{&1.key, &1})
-
-    Enum.reduce(@flaresolverr_specs, {%{}, %{}}, fn {field, env_var, key, _type},
-                                                    {values, sources} ->
-      source = Settings.config_source(env_var, key, all_db)
-
-      {Map.put(values, field, Map.get(fs, field)), Map.put(sources, key, source)}
-    end)
-  end
-
-  defp flaresolverr_changeset(params, sources \\ %{}) do
-    changeset =
-      {%{}, @flaresolverr_types}
-      |> Ecto.Changeset.cast(params, Map.keys(@flaresolverr_types))
-      |> Ecto.Changeset.validate_number(:timeout, greater_than: 0)
-      |> Ecto.Changeset.validate_number(:max_timeout, greater_than: 0)
-      |> validate_max_timeout_not_below_timeout()
-
-    # Require a URL only when the user is enabling FlareSolverr AND the URL is not
-    # already supplied by the environment. An env-sourced URL renders disabled, so
-    # it is omitted from the submitted params; requiring it would wrongly block a
-    # save whose URL comes from FLARESOLVERR_URL.
-    enabling? = Ecto.Changeset.get_field(changeset, :enabled) == true
-    url_from_env? = Map.get(sources, "flaresolverr.url") == :env
-
-    if enabling? and not url_from_env? do
-      Ecto.Changeset.validate_required(changeset, [:url])
-    else
-      changeset
-    end
-  end
-
-  defp validate_max_timeout_not_below_timeout(changeset) do
-    timeout = Ecto.Changeset.get_field(changeset, :timeout)
-    max_timeout = Ecto.Changeset.get_field(changeset, :max_timeout)
-
-    if is_integer(timeout) and is_integer(max_timeout) and max_timeout < timeout do
-      Ecto.Changeset.add_error(
-        changeset,
-        :max_timeout,
-        "must be greater than or equal to timeout"
-      )
-    else
-      changeset
-    end
-  end
-
-  # Persist each editable field; env-sourced keys are read-only (env wins at
-  # runtime) so they are skipped. Returns `:ok` only when every write succeeds, so
-  # the caller never reports success on a failed or partial save.
-  defp persist_flaresolverr(data, sources, user_id) do
-    @flaresolverr_specs
-    |> Enum.filter(fn {_field, _env_var, key, _type} -> Map.get(sources, key) != :env end)
-    |> Enum.reduce_while(:ok, fn {field, _env_var, key, _type}, _acc ->
-      case Settings.upsert_config_setting(%{
-             key: key,
-             value: to_string(Map.get(data, field)),
-             category: :flaresolverr,
-             updated_by_id: user_id
-           }) do
-        {:ok, _setting} -> {:cont, :ok}
-        {:error, changeset} -> {:halt, {:error, changeset}}
-      end
-    end)
   end
 
   # Refresh the cached runtime config so the saved FlareSolverr settings take
@@ -1156,14 +1071,9 @@ defmodule MydiaWeb.AdminIndexersLive.Index do
   # browser never submits it and the changeset loses it after the first
   # validate event; env wins at runtime anyway, so probe the effective value.
   defp form_flaresolverr_url(socket) do
-    if Map.get(socket.assigns.flaresolverr_sources, "flaresolverr.url") == :env do
-      saved_flaresolverr_url()
-    else
-      socket.assigns.flaresolverr_form.source
-      |> Ecto.Changeset.apply_changes()
-      |> Map.get(:url)
-      |> blank_to_nil()
-    end
+    socket.assigns.flaresolverr_form.source
+    |> FlareSolverrSettings.form_url()
+    |> blank_to_nil()
   end
 
   defp blank_to_nil(value) when is_binary(value) do
