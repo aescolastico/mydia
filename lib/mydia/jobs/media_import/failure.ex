@@ -287,6 +287,10 @@ defmodule Mydia.Jobs.MediaImport.Failure do
       "The library type doesn't match the media type (e.g., trying to add movies to a TV library)."
   end
 
+  defp format_import_error({:empty_media_file, path}, _download) do
+    "Downloaded media file is empty: #{path}. Re-download or repair the source before retrying import."
+  end
+
   defp format_import_error(:database_error, _download) do
     "Database error while creating file records. " <>
       "This may be a temporary issue. Import will retry automatically."

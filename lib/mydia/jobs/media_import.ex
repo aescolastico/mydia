@@ -273,6 +273,7 @@ defmodule Mydia.Jobs.MediaImport do
   # that hasn't finished moving files yet — so they get a small budget of
   # retries before we give up.
   defp terminal_failure?(:no_importable_files, _attempt), do: true
+  defp terminal_failure?({:empty_media_file, _path}, _attempt), do: true
   # A path-mapping mismatch cannot self-heal by retrying — only an operator
   # applying a mapping resolves it — so go terminal immediately instead of
   # burning the retry budget (and flooding telemetry) across three attempts.

@@ -48,6 +48,7 @@ defmodule Mydia.Jobs.MediaImport.Placement do
 
   defp source_matches_discovery?(file) do
     case File.stat(file.path) do
+      {:ok, %{size: 0}} when file.size == 0 -> {:error, {:empty_media_file, file.path}}
       {:ok, %{size: size}} when size == file.size -> :ok
       {:ok, _} -> {:error, {:source_size_changed, file.path}}
       {:error, :enoent} -> {:error, {:path_not_found, file.path}}

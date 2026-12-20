@@ -72,6 +72,27 @@ defmodule Mydia.Jobs.MediaImportScopingTest do
   end
 
   describe "per-download file list" do
+    test "empty completed media is terminal and is never placed", ctx do
+      %{library_root: library_root, shared_dir: shared_dir} = setup_shared_dir(ctx.tmp_dir)
+      own = Path.join(shared_dir, "Silo.S01E01.Pilot.1080p.mkv")
+      File.write!(own, "")
+      {media_item, episode} = tv_fixture("Silo", 2023)
+      client = client_fixture("EmptyClient")
+      StubAdapter.put_status(status(client_id: "empty-1", save_path: shared_dir, files: [own]))
+      download = download_for(media_item, episode, client, "empty-1")
+
+      assert {:cancel, {:empty_media_file, ^own}} =
+               perform_job(MediaImport, %{"download_id" => download.id, "save_path" => shared_dir})
+
+      updated = Mydia.Downloads.get_download!(download.id)
+      assert updated.import_failure_reason == "empty_media_file"
+      assert updated.import_next_retry_at == nil
+      assert updated.import_last_error =~ "empty"
+      assert media_files_for(episode) == []
+      assert library_files(library_root) == []
+      assert File.exists?(own)
+    end
+
     test "imports only the download's own file out of a shared directory", ctx do
       %{library_root: library_root, shared_dir: shared_dir} = setup_shared_dir(ctx.tmp_dir)
 
