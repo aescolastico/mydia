@@ -296,6 +296,8 @@ async fn resume(State(host): State<Host>, Path(id): Path<i64>) -> ApiResult {
 struct Remove {
     #[serde(default)]
     delete_files: bool,
+    #[serde(default)]
+    only_failed: bool,
 }
 async fn remove(
     State(host): State<Host>,
@@ -303,6 +305,21 @@ async fn remove(
     Query(options): Query<Remove>,
 ) -> ApiResult {
     let _guard = host.mutations.lock().await;
+    if options.only_failed {
+        let row = host
+            .engine
+            .db
+            .get_download(DownloadId(id))
+            .await
+            .map_err(failure)?;
+        match row {
+            None => return Ok(Json(json!({"ok":true, "removed":false}))),
+            Some(row) if row.status != Status::Failed.to_i32() => {
+                return Ok(Json(json!({"ok":true, "removed":false})));
+            }
+            _ => {}
+        }
+    }
     host.engine
         .remove(DownloadId(id), options.delete_files)
         .await

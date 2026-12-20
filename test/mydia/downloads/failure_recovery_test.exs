@@ -12,6 +12,51 @@ defmodule Mydia.Downloads.FailureRecoveryTest do
   @moduletag :tmp_dir
   @now ~U[2026-12-05 18:00:00Z]
 
+  test "finished duplicate fetch failures retire to history, retaining newest source evidence" do
+    movie = media_item_fixture()
+    metadata = %{"guid" => "source", "download_protocol" => "nzb"}
+    first = failed(movie, metadata: metadata, inserted_at: DateTime.add(@now, -86_400, :second))
+    second = failed(movie, metadata: metadata, inserted_at: DateTime.add(@now, -43_200, :second))
+    FailureRecovery.reconcile(@now)
+    assert [job] = all_enqueued(worker: MovieSearch)
+    Repo.update_all(from(j in Oban.Job, where: j.id == ^job.id), set: [state: "completed"])
+
+    FailureRecovery.reconcile(DateTime.add(@now, 3_601, :second))
+
+    refute Repo.get(Download, first.id)
+    assert Repo.get!(Download, second.id)
+
+    assert Repo.exists?(
+             from e in Mydia.Events.Event,
+               where: e.resource_id == ^movie.id and e.type == "download.failed"
+           )
+
+    FailureRecovery.reconcile(DateTime.add(@now, 7_200, :second))
+
+    assert Repo.aggregate(
+             from(e in Mydia.Events.Event,
+               where: e.resource_id == ^movie.id and e.type == "download.failed"
+             ),
+             :count
+           ) == 1
+  end
+
+  test "duplicate fetch retention preserves pending recovery and workspace evidence" do
+    movie = media_item_fixture()
+    metadata = %{"guid" => "source", "download_protocol" => "nzb"}
+    first = failed(movie, metadata: metadata, inserted_at: DateTime.add(@now, -86_400, :second))
+    _second = failed(movie, metadata: metadata)
+    FailureRecovery.reconcile(@now)
+    assert [job] = all_enqueued(worker: MovieSearch)
+    FailureRecovery.reconcile(DateTime.add(@now, 3_601, :second))
+    assert Repo.get!(Download, first.id)
+    Repo.update_all(from(j in Oban.Job, where: j.id == ^job.id), set: [state: "completed"])
+    first = Repo.get!(Download, first.id)
+    Repo.update!(Ecto.Changeset.change(first, workspace_path: "/unverified/owned-workspace"))
+    FailureRecovery.reconcile(DateTime.add(@now, 7_200, :second))
+    assert Repo.get!(Download, first.id)
+  end
+
   test "historical failed acquisitions schedule one delayed alternative without removing evidence" do
     movie = media_item_fixture()
     failed = failed(movie, inserted_at: DateTime.add(@now, -86_400, :second))

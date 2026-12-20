@@ -103,6 +103,11 @@ defmodule Mydia.Downloads.Client.Usenet do
     )
   end
 
+  @doc "Conditionally removes a terminal failure under the native API mutation lock."
+  def remove_failed(config, id) do
+    action(config, :delete, path(id) <> "?delete_files=true&only_failed=true")
+  end
+
   defp action(config, method, path) do
     with {:ok, _} <- request(config, method, path), do: :ok
   end

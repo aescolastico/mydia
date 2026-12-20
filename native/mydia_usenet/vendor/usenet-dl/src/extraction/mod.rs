@@ -8,6 +8,7 @@ mod rar;
 pub(crate) mod rar_volumes;
 mod sevenz;
 mod shared;
+mod split_sevenz;
 mod zip;
 
 // unwrap/expect are acceptable in tests for concise failure-on-error assertions

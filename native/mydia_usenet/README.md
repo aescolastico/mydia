@@ -65,8 +65,9 @@ output becomes completed and visible to the existing importer.
 
 Successful staging is removed by Mydia after import. A terminal release failure
 schedules the existing replacement search and a durable Oban cleanup job. Cleanup
-waits until a replacement with a client ID exists for the same acquisition;
-an unsuccessful search retains the failed files. No upstream scheduled cleanup,
+removes untracked terminal failures independently of replacement success. The
+native API rechecks terminal state under its mutation lock, so a resumed job
+cannot be deleted by a stale cleanup observation. No upstream scheduled cleanup,
 RSS, watched folders, scripts, standalone submission UI or independent library
 organization is enabled.
 

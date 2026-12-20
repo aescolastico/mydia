@@ -1,5 +1,5 @@
 defmodule Mydia.Downloads.Usenet.Recovery do
-  @moduledoc "Queues replacement searches and retains failed staging until a replacement is accepted."
+  @moduledoc "Queues replacement searches and independent cleanup of untracked failed staging."
   import Ecto.Query
   alias Mydia.Downloads.{Download, Queue, Usenet}
   alias Mydia.Repo

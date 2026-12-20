@@ -73,6 +73,7 @@ defmodule Mydia.Downloads.FailureRecovery do
     {failures, absent_owners} = AcquisitionOwnership.reconcile(failures, owners)
 
     failures
+    |> Mydia.Downloads.FailedGrabRetention.compact(now)
     |> Enum.group_by(&target(&1, item))
     |> Enum.each(fn {target, failures} ->
       if missing_target?(target) and not occupied?(target, absent_owners) do

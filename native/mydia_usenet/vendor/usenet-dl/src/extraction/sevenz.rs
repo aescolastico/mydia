@@ -39,6 +39,19 @@ impl SevenZipExtractor {
                 continue;
             }
 
+            if let Some((base, _)) = super::split_sevenz::volume(&path) {
+                if !path.with_file_name(format!("{base}.001")).is_file() {
+                    return Err(Error::Io(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "split 7z is missing volume 001",
+                    )));
+                }
+                if super::split_sevenz::primary(&path) {
+                    archives.push(path);
+                }
+                continue;
+            }
+
             // Check for .7z extension
             if let Some(ext) = path.extension() {
                 let ext_str = ext.to_string_lossy().to_lowercase();
@@ -75,7 +88,10 @@ impl SevenZipExtractor {
 
         // Decompress with optional password
         use sevenz_rust::Password;
-        let result = if password.is_empty() {
+        let result = if super::split_sevenz::primary(archive_path) {
+            let reader = super::split_sevenz::SplitReader::open(archive_path)?;
+            sevenz_rust::decompress_with_password(reader, dest_path, Password::from(password))
+        } else if password.is_empty() {
             sevenz_rust::decompress_file(archive_path, dest_path)
         } else {
             let pw = Password::from(password);

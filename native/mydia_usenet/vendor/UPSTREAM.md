@@ -37,6 +37,8 @@ Local changes to `usenet-dl`:
 - Always verify after DirectUnpack, discard speculative extraction before the
   final extraction, and retain all source data for Mydia-owned cleanup.
 - Enforce free-space checks before queue admission/processing.
+- Detect split 7z primary volumes and extract through a seekable multipart reader,
+  rejecting missing/empty volumes without concatenating payloads.
 
 Formatting follows the parent `cargo fmt --all` check. First-party regression
 fixtures live in `../tests`; the private HTTP process boundary lives in `../src`.

@@ -136,6 +136,9 @@ pub(crate) async fn extract_with_passwords_impl(
 /// Returns the archive type based on the file extension.
 /// Supports RAR (.rar, .r00), 7z (.7z), and ZIP (.zip) formats.
 pub fn detect_archive_type(path: &Path) -> Option<ArchiveType> {
+    if super::split_sevenz::primary(path) {
+        return Some(ArchiveType::SevenZip);
+    }
     let ext = path.extension()?.to_str()?.to_lowercase();
 
     match ext.as_str() {
@@ -158,6 +161,11 @@ pub fn detect_archive_type(path: &Path) -> Option<ArchiveType> {
 /// # Returns
 /// `true` if the file extension matches one of the configured archive extensions
 pub fn is_archive(path: &Path, archive_extensions: &[String]) -> bool {
+    if super::split_sevenz::primary(path) {
+        return archive_extensions
+            .iter()
+            .any(|ext| ext.eq_ignore_ascii_case("7z"));
+    }
     if let Some(ext) = path.extension() {
         let ext_str = ext.to_string_lossy().to_lowercase();
         archive_extensions

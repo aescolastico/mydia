@@ -1,5 +1,5 @@
 defmodule Mydia.Jobs.UsenetCleanup do
-  @moduledoc "Deletes terminally failed Usenet data only after a replacement has been queued."
+  @moduledoc "Deletes untracked, terminally failed Usenet data independently of replacement searches."
   use Oban.Worker,
     queue: :default,
     max_attempts: 20,
@@ -11,10 +11,10 @@ defmodule Mydia.Jobs.UsenetCleanup do
 
   @impl true
   def perform(%Oban.Job{args: args}) do
-    if Usenet.Recovery.replacement_queued?(args) do
+    if Usenet.Recovery.untracked_acquisition?(args["client_id"], args["download_id"]) do
       remove_failed(args["client_id"])
     else
-      wait_for_replacement()
+      :ok
     end
   end
 
@@ -24,19 +24,19 @@ defmodule Mydia.Jobs.UsenetCleanup do
         config = Mydia.Downloads.Queue.ClientSelection.config_to_map(config)
 
         case Client.Usenet.get_status(config, id) do
-          {:ok, %{state: :error}} -> Client.Usenet.remove_torrent(config, id, delete_files: true)
+          {:ok, %{state: :error}} -> Client.Usenet.remove_failed(config, id)
           {:error, %Error{type: :not_found}} -> :ok
           {:ok, _} -> :ok
-          _ -> wait_for_replacement()
+          _ -> wait_for_client()
         end
 
       _ ->
-        wait_for_replacement()
+        wait_for_client()
     end
   end
 
-  # Wait on durable replacement/client state, never the Oban attempt number.
-  defp wait_for_replacement do
+  # Retry unavailable clients; a replacement search never gates failed-file cleanup.
+  defp wait_for_client do
     {:snooze, @retry_seconds}
   end
 end

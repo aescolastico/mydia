@@ -223,3 +223,55 @@ async fn acquisition_lookup_distinguishes_absence_from_an_accepted_owned_job() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     host.engine.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn conditional_cleanup_preserves_resumed_jobs_and_is_idempotent() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = host(dir.path()).await;
+    let Json(added) = add(State(host.clone()), input(OWNER, None)).await.unwrap();
+    let id = added["id"].as_str().unwrap().parse::<i64>().unwrap();
+    let cleanup = || {
+        Query(Remove {
+            delete_files: true,
+            only_failed: true,
+        })
+    };
+    for state in [Status::Queued.to_i32(), Status::Paused.to_i32(), 999] {
+        host.engine
+            .db
+            .update_status(DownloadId(id), state)
+            .await
+            .unwrap();
+        let _ = remove(State(host.clone()), Path(id), cleanup())
+            .await
+            .unwrap();
+        assert!(
+            host.engine
+                .db
+                .get_download(DownloadId(id))
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
+    host.engine
+        .db
+        .update_status(DownloadId(id), Status::Failed.to_i32())
+        .await
+        .unwrap();
+    let _ = remove(State(host.clone()), Path(id), cleanup())
+        .await
+        .unwrap();
+    assert!(
+        host.engine
+            .db
+            .get_download(DownloadId(id))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let _ = remove(State(host.clone()), Path(id), cleanup())
+        .await
+        .unwrap();
+    host.engine.shutdown().await.unwrap();
+}

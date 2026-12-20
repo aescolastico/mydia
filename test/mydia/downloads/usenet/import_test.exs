@@ -108,7 +108,7 @@ defmodule Mydia.Downloads.Usenet.ImportTest do
     refute File.exists?(owned)
   end
 
-  test "failed staging is retained until a replacement is actually queued" do
+  test "failed staging cleanup is durable while the native client is unavailable" do
     media = media_item_fixture(%{type: "movie"})
 
     failed =

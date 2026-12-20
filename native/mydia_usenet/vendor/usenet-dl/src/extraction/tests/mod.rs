@@ -1836,3 +1836,40 @@ fn is_archive_dotfile_without_extension_returns_false() {
         "dotfile with no extension should not match"
     );
 }
+
+#[test]
+fn split_7z_extracts_once_without_joining_volumes() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source");
+    let output = dir.path().join("output");
+    let volumes = dir.path().join("volumes");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::create_dir_all(&volumes).unwrap();
+    let payload = b"verified synthetic video payload";
+    std::fs::write(source.join("episode.mkv"), payload).unwrap();
+    let archive = dir.path().join("episode.7z");
+    create_7z_archive(&archive, &source);
+    let bytes = std::fs::read(&archive).unwrap();
+    let chunk_size = bytes.len().div_ceil(3);
+    for (index, part) in bytes.chunks(chunk_size).enumerate() {
+        std::fs::write(volumes.join(format!("episode.7z.{:03}", index + 1)), part).unwrap();
+    }
+    let first = volumes.join("episode.7z.001");
+    assert_eq!(
+        SevenZipExtractor::detect_7z_files(&volumes).unwrap(),
+        vec![first.clone()]
+    );
+    assert_eq!(
+        detect_archive_type(&first),
+        Some(crate::types::ArchiveType::SevenZip)
+    );
+    let files = SevenZipExtractor::try_extract(&first, "", &output).unwrap();
+    assert!(
+        files
+            .iter()
+            .any(|path| std::fs::read(path).unwrap() == payload)
+    );
+    assert!(!volumes.join("episode.7z").exists());
+    std::fs::remove_file(&first).unwrap();
+    assert!(SevenZipExtractor::detect_7z_files(&volumes).is_err());
+}
